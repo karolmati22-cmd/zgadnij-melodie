@@ -5,8 +5,8 @@
 // Darmowy pośrednik: metered.ca (konto bez karty). Po założeniu konta wpisz tu
 // nazwę aplikacji (ta część adresu przed .metered.live) i klucz API z panelu.
 // Ten klucz jest przeznaczony do użycia na stronie — może być publiczny.
-const TURN_APP = "";   // np. "zgadnijmelodie"
-const TURN_KEY = "";   // klucz API z panelu metered.ca
+const TURN_APP = "zgadnij-melodie";
+const TURN_KEY = "e4da076e7d82605c76c99e70d936e8e19a99";   // klucz API z panelu metered.ca (tylko do tej jednej usługi)
 
 // Lista serwerów dla WebRTC: zawsze STUN Google (sprawdza własny adres w internecie),
 // plus pośrednicy z metered.ca, jeśli są skonfigurowani i odpowiadają.
