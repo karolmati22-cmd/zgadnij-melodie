@@ -7,6 +7,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <!-- PeerJS: łączy telefony z tą kartą przeglądarki bezpośrednio (WebRTC), bez własnego serwera -->
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="turn.js"></script>
 <style>
   :root {
     --bg: #120d2b; --bg2: #1b1440; --panel: #221a4f; --line: #3a3075; --text: #f4f1ff; --muted: #a59fd0;
@@ -275,9 +276,19 @@ function host(action, d = {}) {
   const P = game.players;
   if (action === "open") { game.phase = "open"; game.buzzedBy = null; }
   else if (action === "pause") { if (game.phase === "open") game.phase = "paused"; }
-  else if (action === "wrong") {               // zła odpowiedź: ten gracz odpada w tej piosence
-    if (has(game.buzzedBy)) P[game.buzzedBy].lockedOut = true;
-    game.buzzedBy = null; game.phase = "open";
+  else if (action === "showAnswer") {           // ktoś odpowiedział — pokaż tytuł, ocena za chwilę
+    if (game.phase !== "buzzed") return false;
+    const ans = d.answer || {};
+    game.answer = { title: ans.title || "", artist: ans.artist || "", art: ans.art || "",
+                    winner: null, points: 0, pending: true };
+  } else if (action === "wrong") {
+    const who = has(game.buzzedBy) ? game.buzzedBy : null;
+    if (who) P[who].lockedOut = true;            // zła odpowiedź: ten gracz odpada w tej piosence
+    if (game.answer && game.answer.pending) {
+      // odpowiedź jest już na ekranie, więc inni nie mogą dalej zgadywać — koniec rundy bez punktów
+      Object.assign(game.answer, { pending: false, wrongBy: who ? P[who].name : null });
+      game.buzzedBy = null; game.phase = "reveal";
+    } else { game.buzzedBy = null; game.phase = "open"; }
   } else if (action === "correct" || action === "reveal") {
     const ans = d.answer || {};
     let winner = null, pts = 0;
@@ -329,6 +340,7 @@ const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // bez O/0 i I/1, łatw
 const newCode = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
 let roomCode = localStorage.getItem("zm_room") || newCode();
 let peer = null, peerTries = 0, roomTimer = null;
+let iceServers = null;    // z turn.js — wczytywane raz, przed otwarciem pokoju
 
 // Zamykanie/odświeżanie strony: zwalniamy kod pokoju od razu, żeby dało się go zaraz znowu zająć.
 window.addEventListener("pagehide", () => { if (peer) peer.destroy(); });
@@ -340,10 +352,11 @@ $("newRoomBtn").onclick = () => {
   openRoom();
 };
 
-function openRoom() {
-  if (!window.Peer) { $("roomStatus").textContent = "Nie wczytała się biblioteka PeerJS — sprawdź internet i odśwież stronę."; return; }
+async function openRoom() {
+  if (!window.Peer || !window.getIceServers) { $("roomStatus").textContent = "Nie wczytała się strona do końca — sprawdź internet i odśwież."; return; }
   $("roomStatus").textContent = "Otwieram pokój…";
-  peer = new Peer("zgadnij-melodie-" + roomCode);
+  if (!iceServers) iceServers = await getIceServers();
+  peer = new Peer("zgadnij-melodie-" + roomCode, { config: { iceServers } });
   peer.on("open", () => {
     peerTries = 0;
     localStorage.setItem("zm_room", roomCode);
@@ -757,11 +770,14 @@ function correct() {
 }
 function wrong() {
   if (!state || state.phase !== "buzzed") return;
+  const shown = !!state.answer;
   host("wrong");
-  if (!timeUp) audio.play().catch(() => {});
+  if (shown || !timeUp) audio.play().catch(() => {});   // po pokazanej odpowiedzi: dosłuchanie
 }
 function reveal() {
   if (idx < 0 || !state || state.phase === "reveal") return;
+  // ktoś już odpowiedział: pokaż tytuł, a potem oceń (Dobrze / Źle) — muzyka dalej stoi
+  if (state.phase === "buzzed") { if (!state.answer) host("showAnswer", { answer: currentAnswer() }); return; }
   host("reveal", { answer: currentAnswer() });
   audio.play().catch(() => {});
 }
@@ -836,8 +852,9 @@ function renderGame() {
   const inGame = idx >= 0 && idx < songs.length;
   const who = state.players.find(p => p.id === state.buzzedBy);
   $("songNo").textContent = inGame ? `Piosenka ${idx + 1} / ${songs.length}` : "";
-  $("game").style.display = inGame && ph !== "reveal" ? "block" : "none";
-  $("reveal").style.display = inGame && ph === "reveal" ? "flex" : "none";
+  const showAns = ph === "reveal" || (ph === "buzzed" && !!state.answer);   // odpowiedź na ekranie
+  $("game").style.display = inGame && !showAns ? "block" : "none";
+  $("reveal").style.display = inGame && showAns ? "flex" : "none";
   $("eq").className = "eq" + (ph === "open" && !timeUp ? " on" : "") + (audio.paused ? " paused" : "");
 
   const st = $("status"), sub = $("sub");
@@ -848,11 +865,14 @@ function renderGame() {
   else if (ph === "buzzed") { st.textContent = who ? who.name : "Ktoś"; st.className = "buzz"; sub.textContent = "Jaki to tytuł?"; }
   else { st.textContent = "Gotowi?"; sub.textContent = "Spacja = start muzyki"; }
 
-  if (ph === "reveal" && state.answer) {
+  if (showAns && state.answer) {
     const a = state.answer;
     $("rArt").src = a.art || ""; $("rArt").style.display = a.art ? "block" : "none";
     $("rT").textContent = a.title; $("rA").textContent = a.artist;
-    $("rW").textContent = mode === "buzzin" ? "" : a.winner ? `${a.winner} +${a.points} pkt!` : "Nikt nie zgadł";
+    $("rW").textContent = mode === "buzzin" ? ""
+      : ph === "buzzed" ? `Odpowiadał(a): ${who ? who.name : "?"} — dobrze (Enter) czy źle (Backspace)?`
+      : a.winner ? `${a.winner} +${a.points} pkt!`
+      : a.wrongBy ? `${a.wrongBy} — źle. Nikt nie zgadł` : "Nikt nie zgadł";
   }
 
   if (ph === "buzzed" && $("bonus").checked && mode === "own") {
@@ -866,7 +886,7 @@ function renderGame() {
   $("noBtn").disabled = ph !== "buzzed";
   $("noBtn").style.display = mode === "own" ? "" : "none";
   $("okBtn").style.display = mode === "own" ? "" : "none";
-  $("revealBtn").disabled = !inGame || ph === "reveal";
+  $("revealBtn").disabled = !inGame || ph === "reveal" || (ph === "buzzed" && !!state.answer);
   $("nextBtn").disabled = !inGame;
   $("nextBtn").textContent = idx + 1 >= songs.length ? "Zakończ grę →" : "Następna →";
 }

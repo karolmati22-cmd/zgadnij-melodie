@@ -7,6 +7,7 @@
 <title>Zgadnij Melodię — buzzer</title>
 <!-- PeerJS: łączy ten telefon bezpośrednio z ekranem prowadzącego (WebRTC) -->
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="turn.js"></script>
 <style>
   :root {
     --bg: #120d2b; --panel: #1d1642; --text: #f4f1ff; --muted: #a59fd0;
@@ -117,12 +118,15 @@ function join() {
   connect();
 }
 
-function connect() {
+let iceServers = null;   // z turn.js — wczytywane raz
+
+async function connect() {
   clearTimeout(retryT);
   if (!wantIn) return;
-  if (!window.Peer) { giveUp("Nie wczytała się strona — sprawdź internet i odśwież."); return; }
+  if (!window.Peer || !window.getIceServers) { giveUp("Nie wczytała się strona — sprawdź internet i odśwież."); return; }
+  if (!iceServers) iceServers = await getIceServers();
   if (!peer || peer.destroyed) {
-    peer = new Peer();                       // nasz losowy adres na serwerze PeerJS
+    peer = new Peer({ config: { iceServers } });   // nasz losowy adres na serwerze PeerJS
     peer.on("open", openConn);               // też po ponownym połączeniu (reconnect)
     peer.on("disconnected", () => { if (!peer.destroyed) setTimeout(() => peer.disconnected && peer.reconnect(), 1500); });
     peer.on("error", err => {
@@ -212,12 +216,14 @@ function render() {
   }
 
   const a = state.answer;
-  $("answer").style.display = ph === "reveal" && a ? "flex" : "none";
+  $("answer").style.display = (ph === "reveal" || ph === "buzzed") && a ? "flex" : "none";
   if (a) {
     $("ansT").textContent = a.title; $("ansA").textContent = a.artist;
     const art = /^https:\/\//.test(a.art || "") ? a.art : "";
     $("ansArt").src = art; $("ansArt").style.visibility = art ? "visible" : "hidden";
-    $("ansW").textContent = a.winner ? `${a.winner} +${a.points} pkt` : "Nikt nie zgadł";
+    $("ansW").textContent = ph === "buzzed" ? "Prowadzący ocenia odpowiedź…"
+      : a.winner ? `${a.winner} +${a.points} pkt`
+      : a.wrongBy ? `${a.wrongBy} — źle. Nikt nie zgadł` : "Nikt nie zgadł";
   }
 }
 
