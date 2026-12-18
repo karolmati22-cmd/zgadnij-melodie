@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zgadnij Melodię — prowadzący</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<!-- PeerJS: łączy telefony z tą kartą przeglądarki bezpośrednio (WebRTC), bez własnego serwera -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg: #120d2b; --bg2: #1b1440; --panel: #221a4f; --line: #3a3075; --text: #f4f1ff; --muted: #a59fd0;
+    --gold: #ffc93c; --go: #19d27a; --bad: #ff4d6d; --accent: #8b6cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: radial-gradient(1200px 700px at 50% -10%, #33246f 0%, var(--bg) 60%); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; display: flex; flex-direction: column; }
+  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; padding: 9px 14px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .35; cursor: default; }
+  button.primary { background: var(--gold); color: #2b1f00; border-color: var(--gold); font-weight: 700; }
+  input[type=text] { font: inherit; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg2); color: var(--text); outline: none; }
+  input[type=text]:focus { border-color: var(--gold); }
+
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 22px; border-bottom: 1px solid var(--line); }
+  .logo { font-size: 24px; font-weight: 900; letter-spacing: -0.5px; white-space: nowrap; }
+  .logo span { color: var(--gold); }
+  .tabs { display: flex; gap: 6px; }
+  .tabs button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; }
+  .tabs button.on { background: var(--panel); border-color: var(--line); color: var(--text); }
+  .settings { margin-left: auto; display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 14px; }
+  .settings select { font: inherit; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  main { flex: 1; min-height: 0; }
+  .tab { display: none; height: 100%; }
+  .tab.on { display: grid; }
+
+  /* ---------- lista piosenek ---------- */
+  #tabList { grid-template-columns: 1fr 1fr; gap: 20px; padding: 20px 22px; }
+  .card { background: rgba(34,26,79,.6); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; min-height: 0; }
+  .card h2 { margin: 0 0 12px; font-size: 18px; display: flex; align-items: center; gap: 10px; }
+  .card h2 .count { color: var(--muted); font-weight: 400; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row input[type=text] { flex: 1; min-width: 160px; }
+  .hint { color: var(--muted); font-size: 13px; margin: 8px 0; }
+  .list { overflow-y: auto; flex: 1; margin-top: 10px; display: flex; flex-direction: column; gap: 6px; padding-right: 4px; }
+  .item { display: grid; grid-template-columns: 26px 44px 1fr auto; gap: 10px; align-items: center;
+    background: var(--bg2); border-radius: 10px; padding: 6px 8px; }
+  .item img, .item .noart { width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: #000; }
+  .item .noart { display: grid; place-items: center; color: var(--muted); }
+  .item .n { color: var(--muted); text-align: right; font-size: 13px; }
+  .item .t { font-weight: 600; line-height: 1.2; }
+  .item .a { color: var(--muted); font-size: 13px; }
+  .item .src { font-size: 11px; color: #776fb0; }
+  .item .acts { display: flex; gap: 4px; }
+  .item .acts button { padding: 5px 9px; font-size: 13px; }
+  .item.playing { outline: 2px solid var(--gold); }
+  .startbar { display: flex; gap: 8px; margin-top: 12px; }
+  .startbar .primary { flex: 1; font-size: 18px; padding: 12px; }
+
+  /* ---------- gra ---------- */
+  #tabGame { grid-template-columns: 1fr 360px; }
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; gap: 18px; text-align: center; min-height: 0; }
+  #songNo { color: var(--muted); font-size: clamp(16px, 1.6vw, 26px); letter-spacing: 3px; text-transform: uppercase; }
+  #status { font-size: clamp(40px, 6vw, 110px); font-weight: 900; line-height: 1.05; letter-spacing: -1px; min-height: 1.1em; }
+  #status.buzz { color: var(--gold); text-shadow: 0 0 40px rgba(255,201,60,.5); animation: pop .35s; }
+  #status.bad { color: var(--bad); }
+  #sub { color: var(--muted); font-size: clamp(16px, 1.8vw, 30px); min-height: 1.3em; }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+
+  .eq { display: flex; gap: 8px; height: 90px; align-items: flex-end; visibility: hidden; }
+  .eq.on { visibility: visible; }
+  .eq i { width: 16px; border-radius: 6px; background: linear-gradient(var(--gold), var(--accent)); height: 20%; animation: eq 0.9s infinite ease-in-out; }
+  .eq i:nth-child(2) { animation-delay: -.2s } .eq i:nth-child(3) { animation-delay: -.5s }
+  .eq i:nth-child(4) { animation-delay: -.1s } .eq i:nth-child(5) { animation-delay: -.7s }
+  .eq i:nth-child(6) { animation-delay: -.35s } .eq i:nth-child(7) { animation-delay: -.6s }
+  .eq.paused i { animation-play-state: paused; }
+  @keyframes eq { 50% { height: 100%; } }
+
+  .timer { width: min(720px, 80%); height: 10px; background: var(--bg2); border-radius: 99px; overflow: hidden; }
+  .timer div { height: 100%; width: 0; background: linear-gradient(90deg, var(--go), var(--gold), var(--bad)); background-size: 720px 100%; }
+  #pts { color: var(--muted); font-size: 15px; min-height: 1.2em; }
+
+  #reveal { display: none; align-items: center; gap: 28px; text-align: left; animation: pop .4s; }
+  #reveal img { width: clamp(140px, 18vw, 300px); aspect-ratio: 1; border-radius: 18px; object-fit: cover; box-shadow: 0 20px 60px rgba(0,0,0,.6); background: #000; }
+  #reveal .t { font-size: clamp(30px, 4vw, 70px); font-weight: 900; line-height: 1.05; }
+  #reveal .a { font-size: clamp(20px, 2.4vw, 40px); color: var(--muted); margin-top: 6px; }
+  #reveal .w { font-size: clamp(18px, 2vw, 32px); color: var(--gold); margin-top: 18px; font-weight: 700; }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .controls button { font-size: 18px; padding: 12px 20px; min-width: 120px; }
+  .controls .ok { background: var(--go); color: #002a14; border-color: var(--go); font-weight: 700; }
+  .controls .no { background: var(--bad); color: #2d0008; border-color: var(--bad); font-weight: 700; }
+  .keys { color: #6f68a6; font-size: 12px; }
+
+  #podium { display: none; flex-direction: column; align-items: center; gap: 14px; }
+  #podium h2 { font-size: clamp(34px, 4vw, 70px); margin: 0; }
+  #podium ol { list-style: none; padding: 0; margin: 0; font-size: clamp(22px, 2.4vw, 40px); }
+  #podium li { padding: 6px 0; }
+  #podium li:first-child { color: var(--gold); font-weight: 900; font-size: 1.3em; }
+
+  aside { border-left: 1px solid var(--line); padding: 18px; display: flex; flex-direction: column; gap: 16px; min-height: 0; background: rgba(18,13,43,.5); }
+  .join { text-align: center; }
+  .join .qr { background: #fff; border-radius: 12px; padding: 8px; display: inline-block; line-height: 0; }
+  .join .qr svg { width: 170px; height: 170px; }
+  .join .url { font-size: 20px; font-weight: 700; color: var(--gold); margin-top: 8px; word-break: break-all; }
+  .join .small { color: var(--muted); font-size: 13px; }
+  #board { overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .pl { display: grid; grid-template-columns: 22px 1fr auto auto; gap: 8px; align-items: center; background: var(--bg2); border-radius: 10px; padding: 8px 10px; }
+  .pl .pos { color: var(--muted); font-size: 13px; }
+  .pl .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pl .nm .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--go); margin-right: 6px; }
+  .pl .nm .dot.off { background: #5b5490; }
+  .pl .sc { font-size: 22px; font-weight: 900; color: var(--gold); min-width: 34px; text-align: right; }
+  .pl .bt { display: flex; gap: 3px; opacity: .35; }
+  .pl:hover .bt { opacity: 1; }
+  .pl .bt button { padding: 2px 7px; font-size: 12px; }
+  .pl.buzzed { outline: 2px solid var(--gold); }
+  .pl.out { opacity: .5; }
+  #buzzinBox { display: none; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
+  #buzzinBox iframe { flex: 1; width: 100%; border: 0; border-radius: 12px; background: #fff; }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">Zgadnij <span>Melodię</span></div>
+  <div class="tabs">
+    <button id="tListBtn" class="on">1. Lista piosenek <span id="tCount"></span></button>
+    <button id="tGameBtn">2. Gra</button>
+  </div>
+  <div class="settings">
+    <label><input type="checkbox" id="bonus" checked> Bonus za szybkość (3/2/1 pkt)</label>
+    <label>Buzzery:
+      <select id="mode">
+        <option value="own">telefony (kod QR)</option>
+        <option value="buzzin">buzzin.live (okienko)</option>
+      </select>
+    </label>
+  </div>
+</header>
+
+<main>
+  <!-- ===================== 1. LISTA ===================== -->
+  <section class="tab on" id="tabList">
+    <div class="card">
+      <h2>Dodaj piosenki</h2>
+      <div class="row">
+        <input type="text" id="q" placeholder="Wykonawca i tytuł, np. Perfect Autobiografia">
+        <button class="primary" id="searchBtn">Szukaj</button>
+      </div>
+      <div class="hint">Fragmenty 30 s z iTunes (zapasowo Deezer) — darmowe, bez logowania. ▶ = odsłuch tylko dla Ciebie.</div>
+      <div class="hint" style="margin-bottom:4px">Gotowe zestawy — każde kliknięcie dodaje 12 losowych piosenek:</div>
+      <div class="row" id="presetBtns"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="filesBtn">+ Pliki z komputera</button>
+        <input type="file" id="files" accept="audio/*" multiple hidden>
+      </div>
+      <div class="list" id="results"><div class="empty">Wyszukaj piosenkę albo dodaj gotowy zestaw.</div></div>
+    </div>
+    <div class="card">
+      <h2>Twoja lista <span class="count" id="plCount"></span></h2>
+      <div class="row">
+        <button id="shuffleBtn">Pomieszaj</button>
+        <button id="clearBtn">Wyczyść</button>
+        <span class="muted" style="font-size:13px">Tytuły widzisz tylko tutaj — w zakładce „Gra” są ukryte.</span>
+      </div>
+      <div class="list" id="playlist"></div>
+      <div class="startbar">
+        <button class="primary" id="startBtn">Rozpocznij grę →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== 2. GRA ===================== -->
+  <section class="tab" id="tabGame">
+    <div class="stage">
+      <div id="songNo"></div>
+      <div id="game">
+        <div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="status">Gotowi?</div>
+        <div id="sub"></div>
+      </div>
+      <div id="reveal"><img id="rArt" alt=""><div><div class="t" id="rT"></div><div class="a" id="rA"></div><div class="w" id="rW"></div></div></div>
+      <div id="podium"><h2>Koniec gry!</h2><ol id="podList"></ol></div>
+      <div class="timer"><div id="bar"></div></div>
+      <div id="pts"></div>
+      <div class="controls">
+        <button class="primary" id="playBtn">▶ Graj</button>
+        <button class="ok" id="okBtn">✓ Dobrze</button>
+        <button class="no" id="noBtn">✗ Źle</button>
+        <button id="revealBtn">Pokaż odpowiedź</button>
+        <button id="nextBtn">Następna →</button>
+      </div>
+      <div class="keys">Spacja = graj/pauza · Enter = dobrze · Backspace = źle · O = odpowiedź · N = następna</div>
+    </div>
+    <aside>
+      <div id="ownBox" style="display:flex;flex-direction:column;gap:16px;min-height:0;flex:1">
+        <div class="join">
+          <div class="small">Dołącz telefonem — zeskanuj kod:</div>
+          <div class="qr" id="qr"></div>
+          <div class="url">Pokój <span id="roomCode">…</span></div>
+          <div class="small" id="joinUrl"></div>
+          <div class="small" id="roomStatus" style="color:var(--gold)">Otwieram pokój…</div>
+          <button id="newRoomBtn" style="display:none;font-size:13px;margin-top:6px">Utwórz nowy pokój</button>
+        </div>
+        <div id="board"></div>
+        <div class="row" style="justify-content:center">
+          <button id="resetScores" style="font-size:13px">Wyzeruj punkty</button>
+          <button id="newGame" style="font-size:13px">Usuń graczy</button>
+        </div>
+      </div>
+      <div id="buzzinBox">
+        <div class="small muted">Gracze naciskają na <b>buzzin.live</b> (kod poniżej). Punkty licz w tym okienku. Gdy ktoś naciśnie — wciśnij Spację tutaj, żeby zatrzymać muzykę.</div>
+        <iframe id="buzzinFrame" title="buzzin.live" allow="autoplay"></iframe>
+        <a href="https://buzzin.live/host" target="_blank" class="small muted">Otwórz buzzin.live w osobnym oknie</a>
+      </div>
+    </aside>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ------------------------------------------------------------------ dane
+let songs = JSON.parse(localStorage.getItem("zm_songs") || "[]");
+let idx = -1;                 // która piosenka gra (indeks w songs)
+let state = null;             // stan gry z serwera
+let lastPhase = null;
+let buzzT = 0;                // sekunda fragmentu, w której ktoś nacisnął
+let timeUp = false;
+let mode = localStorage.getItem("zm_mode") || "own";
+const audio = new Audio();    // muzyka w grze
+const preview = new Audio();  // odsłuch na liście
+let previewKey = null;
+
+function saveSongs() {
+  // pliki z komputera nie przetrwają odświeżenia strony, więc ich nie zapisujemy
+  localStorage.setItem("zm_songs", JSON.stringify(songs.filter(s => !s.local)));
+  renderPlaylist();
+}
+
+// ======================================================= SILNIK GRY
+// W wersji ze strony nie ma serwera: to ta karta przeglądarki trzyma stan gry
+// (kto gra, punkty, kto nacisnął) i rozsyła go do telefonów przez PeerJS.
+const game = { phase: "idle", players: {}, buzzedBy: null, songNo: 0, total: 0, answer: null };
+try { game.players = JSON.parse(localStorage.getItem("zm_players") || "{}") || {}; } catch (_) {}
+for (const p of Object.values(game.players)) p.lockedOut = false;
+const has = id => typeof id === "string" && Object.hasOwn(game.players, id);
+const conns = new Map();   // połączenie z telefonem -> id gracza (null, dopóki nie dołączy)
+
+function snapshot() {
+  const online = new Set(conns.values());
+  return {
+    phase: game.phase, buzzedBy: game.buzzedBy, songNo: game.songNo, total: game.total, answer: game.answer,
+    players: Object.entries(game.players).map(([id, p]) => ({ id, ...p, online: online.has(id) })),
+  };
+}
+
+// Po każdej zmianie: zapisz graczy (przetrwają odświeżenie strony), wyślij stan telefonom, odśwież ekran.
+function changed() {
+  localStorage.setItem("zm_players", JSON.stringify(game.players));
+  const snap = snapshot();
+  for (const c of conns.keys()) if (c.open) { try { c.send({ type: "state", state: snap }); } catch (_) {} }
+  onState(snap);
+}
+
+// Polecenia prowadzącego (dawniej wysyłane do server.py)
+function host(action, d = {}) {
+  const P = game.players;
+  if (action === "open") { game.phase = "open"; game.buzzedBy = null; }
+  else if (action === "pause") { if (game.phase === "open") game.phase = "paused"; }
+  else if (action === "wrong") {               // zła odpowiedź: ten gracz odpada w tej piosence
+    if (has(game.buzzedBy)) P[game.buzzedBy].lockedOut = true;
+    game.buzzedBy = null; game.phase = "open";
+  } else if (action === "correct" || action === "reveal") {
+    const ans = d.answer || {};
+    let winner = null, pts = 0;
+    if (action === "correct" && has(game.buzzedBy)) { winner = game.buzzedBy; pts = d.points || 1; P[winner].score += pts; }
+    game.answer = { title: ans.title || "", artist: ans.artist || "", art: ans.art || "",
+                    winner: winner ? P[winner].name : null, points: pts };
+    game.phase = "reveal";
+  } else if (action === "next") {               // nowa piosenka: wszyscy znowu mogą grać
+    for (const p of Object.values(P)) p.lockedOut = false;
+    Object.assign(game, { phase: "idle", buzzedBy: null, answer: null, songNo: d.songNo || 0, total: d.total || 0 });
+  } else if (action === "score") { if (has(d.id)) P[d.id].score += d.delta; }
+  else if (action === "kick") { if (has(d.id)) delete P[d.id]; }
+  else if (action === "resetScores") { for (const p of Object.values(P)) p.score = 0; }
+  else if (action === "newGame") {
+    for (const id of Object.keys(P)) delete P[id];
+    Object.assign(game, { phase: "idle", buzzedBy: null, answer: null, songNo: 0, total: 0 });
+  } else return false;
+  changed();
+  return true;
+}
+
+// Wiadomości od telefonów. To dane od innych osób — sprawdzamy je, zanim użyjemy.
+function onPhoneData(conn, msg) {
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "join") {
+    const name = String(msg.name || "").split(/\s+/).join(" ").trim().slice(0, 20);
+    if (!name) return;
+    let pid = has(msg.id) ? msg.id : null;       // powrót po odświeżeniu strony na telefonie
+    if (pid) game.players[pid].name = name;
+    else {
+      pid = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      game.players[pid] = { name, score: 0, lockedOut: false };
+    }
+    conns.set(conn, pid);
+    try { conn.send({ type: "joined", id: pid }); } catch (_) {}
+    changed();
+  } else if (msg.type === "buzz") {
+    const pid = conns.get(conn);                 // id bierzemy z połączenia, nie z wiadomości
+    if (has(pid) && game.phase === "open" && !game.players[pid].lockedOut) {
+      game.phase = "buzzed"; game.buzzedBy = pid; changed();
+    }
+  }
+}
+
+// ------------------------------------------------- pokój (PeerJS)
+// Kod pokoju = adres tej karty na serwerze PeerJS. Zapamiętujemy go, żeby po
+// odświeżeniu strony telefony same wróciły do tego samego pokoju.
+const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // bez O/0 i I/1, łatwiej przepisać
+const newCode = () => Array.from({ length: 5 }, () => ROOM_CHARS[Math.floor(Math.random() * ROOM_CHARS.length)]).join("");
+let roomCode = localStorage.getItem("zm_room") || newCode();
+let peer = null, peerTries = 0, roomTimer = null;
+
+// Zamykanie/odświeżanie strony: zwalniamy kod pokoju od razu, żeby dało się go zaraz znowu zająć.
+window.addEventListener("pagehide", () => { if (peer) peer.destroy(); });
+$("newRoomBtn").onclick = () => {
+  if (!confirm("Nowy pokój = nowy kod QR. Gracze będą musieli zeskanować go od nowa. Kontynuować?")) return;
+  clearTimeout(roomTimer);
+  if (peer) peer.destroy();
+  roomCode = newCode(); peerTries = 0;
+  openRoom();
+};
+
+function openRoom() {
+  if (!window.Peer) { $("roomStatus").textContent = "Nie wczytała się biblioteka PeerJS — sprawdź internet i odśwież stronę."; return; }
+  $("roomStatus").textContent = "Otwieram pokój…";
+  peer = new Peer("zgadnij-melodie-" + roomCode);
+  peer.on("open", () => {
+    peerTries = 0;
+    localStorage.setItem("zm_room", roomCode);
+    showJoinInfo();
+    $("roomStatus").textContent = "";
+    $("newRoomBtn").style.display = "none";
+  });
+  peer.on("connection", conn => {
+    conns.set(conn, null);
+    conn.on("data", d => onPhoneData(conn, d));
+    const gone = () => { if (conns.delete(conn)) changed(); };
+    conn.on("close", gone);
+    conn.on("error", gone);
+  });
+  // Połączenie z serwerem PeerJS zerwane (np. chwilowy brak internetu) — telefony
+  // już połączone dalej działają, ale nowi gracze nie dołączą, więc łączymy ponownie.
+  peer.on("disconnected", () => {
+    $("roomStatus").textContent = "Łączę ponownie z serwerem PeerJS…";
+    setTimeout(() => { if (peer && !peer.destroyed && peer.disconnected) peer.reconnect(); }, 2000);
+  });
+  peer.on("error", err => {
+    if (err.type === "unavailable-id") {
+      // Kod jest jeszcze zajęty: serwer PeerJS pamięta stary pokój do minuty po odświeżeniu
+      // strony (albo gra jest otwarta w drugiej karcie). Czekamy na TEN SAM kod, bo telefony
+      // znają tylko jego — nowy pokój tylko na życzenie prowadzącego.
+      peer.destroy();
+      peerTries++;
+      $("roomStatus").textContent = `Pokój ${roomCode} jest jeszcze zajęty — czekam (${peerTries * 3} s)… ` +
+        "Telefony połączą się same. Jeśli gra jest otwarta w innej karcie, zamknij ją.";
+      $("newRoomBtn").style.display = peerTries >= 5 ? "" : "none";
+      roomTimer = setTimeout(openRoom, 3000);
+    } else if (err.type === "peer-unavailable") {
+      // dotyczy połączeń wychodzących — ta strona ich nie robi
+    } else {
+      $("roomStatus").textContent = "Problem z połączeniem (" + err.type + ") — ponawiam…";
+      if (peer.destroyed) setTimeout(openRoom, 3000);
+    }
+  });
+}
+
+function showJoinInfo() {
+  const url = new URL("graj.html?pokoj=" + roomCode, location.href).href;
+  $("roomCode").textContent = roomCode;
+  $("joinUrl").textContent = url.replace(/^https?:\/\//, "");
+  if (window.qrcode) {
+    const q = qrcode(0, "M"); q.addData(url); q.make();
+    $("qr").innerHTML = q.createSvgTag({ cellSize: 5, margin: 2, scalable: true });
+  } else $("qr").style.display = "none";
+}
+
+// ------------------------------------------------------------ zakładki
+function showTab(name) {
+  $("tabList").classList.toggle("on", name === "list");
+  $("tabGame").classList.toggle("on", name === "game");
+  $("tListBtn").classList.toggle("on", name === "list");
+  $("tGameBtn").classList.toggle("on", name === "game");
+  if (name === "game") preview.pause();
+}
+$("tListBtn").onclick = () => showTab("list");
+$("tGameBtn").onclick = () => { showTab("game"); if (idx < 0 && songs.length) startGame(); };
+
+// -------------------------------------------------------- wyszukiwanie
+// iTunes i Deezer nie pozwalają zwykłej stronie czytać swoich odpowiedzi (fetch),
+// ale obsługują JSONP: wynik przychodzi jako mały skrypt, który wywołuje naszą funkcję.
+let jsonpN = 0;
+function jsonp(url) {
+  return new Promise((resolve, reject) => {
+    const cb = "zmCb" + (++jsonpN);
+    const s = document.createElement("script");
+    const done = () => { window[cb] = () => {}; s.remove(); clearTimeout(t); };
+    const t = setTimeout(() => { done(); reject(new Error("brak odpowiedzi")); }, 10000);
+    window[cb] = data => { done(); resolve(data); };
+    s.onerror = () => { done(); reject(new Error("błąd sieci")); };
+    s.src = url + "&callback=" + cb;
+    document.head.appendChild(s);
+  });
+}
+const httpsOnly = u => /^https:\/\//.test(u || "") ? u : "";
+
+// 30-sekundowe fragmenty: najpierw iTunes (polski sklep), zapasowo Deezer.
+// src="deezer" pomija iTunes (gdy tam nie ma właściwej wersji piosenki).
+async function search(q, src = "auto") {
+  q = q.slice(0, 200);
+  const out = [];
+  if (src !== "deezer") {
+    try {
+      const d = await jsonp("https://itunes.apple.com/search?country=PL&media=music&entity=song&limit=25&term=" + encodeURIComponent(q));
+      for (const it of d.results || []) {
+        if (httpsOnly(it.previewUrl)) out.push({ title: String(it.trackName || ""), artist: String(it.artistName || ""),
+          art: httpsOnly((it.artworkUrl100 || "").replace("100x100", "600x600")), preview: it.previewUrl, source: "iTunes" });
+      }
+    } catch (_) {}
+  }
+  if (!out.length) {
+    try {
+      const d = await jsonp("https://api.deezer.com/search?output=jsonp&limit=25&q=" + encodeURIComponent(q));
+      for (const it of d.data || []) {
+        if (httpsOnly(it.preview)) out.push({ title: String(it.title || ""), artist: String(it.artist?.name || ""),
+          art: httpsOnly(it.album?.cover_big), preview: it.preview, source: "Deezer" });
+      }
+    } catch (_) {}
+  }
+  return out;
+}
+
+let lastResults = [];
+async function doSearch() {
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("results").innerHTML = '<div class="empty">Szukam…</div>';
+  try {
+    lastResults = await search(q);
+    renderResults();
+  } catch (e) {
+    $("results").innerHTML = `<div class="empty">Błąd wyszukiwania: ${esc(e.message)}</div>`;
+  }
+}
+$("searchBtn").onclick = doSearch;
+$("q").onkeydown = e => { if (e.key === "Enter") doSearch(); };
+
+function artHtml(s) {
+  return s.art ? `<img src="${esc(s.art)}" alt="" loading="lazy">` : '<div class="noart">♪</div>';
+}
+
+function renderResults() {
+  if (!lastResults.length) { $("results").innerHTML = '<div class="empty">Nic nie znaleziono. Spróbuj inaczej wpisać (albo sprawdź internet).</div>'; return; }
+  $("results").innerHTML = lastResults.map((s, i) => `
+    <div class="item ${previewKey === s.preview ? "playing" : ""}">
+      <div class="n"></div>${artHtml(s)}
+      <div><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)} <span class="src">· ${esc(s.source)}</span></div></div>
+      <div class="acts"><button data-prev="${i}">${previewKey === s.preview ? "⏸" : "▶"}</button>
+        <button class="primary" data-add="${i}">+ Dodaj</button></div>
+    </div>`).join("");
+}
+$("results").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.add) {
+    const s = lastResults[+b.dataset.add];
+    if (!songs.some(x => x.preview === s.preview)) { songs.push(s); saveSongs(); }
+    b.textContent = "✓ Dodano"; b.disabled = true;
+  } else if (b.dataset.prev) {
+    togglePreview(lastResults[+b.dataset.prev].preview);
+    renderResults(); renderPlaylist();
+  }
+};
+
+function togglePreview(url) {
+  if (previewKey === url) { preview.pause(); previewKey = null; return; }
+  preview.src = url; preview.play(); previewKey = url;
+}
+preview.onended = () => { previewKey = null; renderResults(); renderPlaylist(); };
+
+// ------------------------------------------------- gotowe zestawy hitów
+// "Wykonawca|Tytuł" — tytuł służy do wybrania właściwego wyniku z wyszukiwarki.
+// Sześć grup: polskie / zagraniczne × klasyki (przed 2000) / pop (od 2000) / rap (dowolne lata).
+// Większość polskich klasyków i popu pochodzi z gry "Starsza czy młodsza?".
+// Pominięte, bo w iTunes/Deezerze nie ma oryginału (tylko covery/remiksy albo nic): Tańczące Eurydyki,
+// Kolorowe jarmarki, Chciałbym umrzeć z miłości, Ściernisko, Scyzoryk (Liroy), Armia (Molesta),
+// Czarne słońce (Sokół), Janusz (Bedoes), What Is Love (Haddaway).
+const GROUPS = {
+  pl_klasyki: [
+    // przedwojenne i lata 60.
+    "Hanka Ordonówna|Miłość ci wszystko wybaczy", "Mieczysław Fogg|To ostatnia niedziela",
+    "Eugeniusz Bodo|Umówiłem się z nią na dziewiątą",
+    "Czerwone Gitary|Nie zadzieraj nosa", "Czesław Niemen|Sen o Warszawie", "Czesław Niemen|Dziwny jest ten świat",
+    "Czerwone Gitary|Takie ładne oczy", "Skaldowie|Wszystko mi mówi, że mnie ktoś pokochał",
+    "Skaldowie|Medytacje wiejskiego listonosza", "Breakout|Gdybyś kochał, hej!",
+    // lata 70.
+    "Breakout|Kiedy byłem małym chłopcem", "Marek Grechuta|Dni, których nie znamy",
+    "Marek Grechuta|Ocalić od zapomnienia", "Tadeusz Woźniak|Zegarmistrz światła",
+    "Anna Jantar|Tyle słońca w całym mieście", "Krzysztof Krawczyk|Parostatek", "Zbigniew Wodecki|Zacznij od Bacha",
+    "2 plus 1|Windą do nieba", "Anna Jantar|Nic nie może wiecznie trwać",
+    // lata 80.
+    "Izabela Trojanowska|Wszystko czego dziś chcę", "Maanam|Boskie Buenos", "Perfect|Nie płacz Ewka",
+    "Maanam|Cykady na Cykladach", "Budka Suflera|Jolka, Jolka pamiętasz", "Bajm|Józek, nie daruję ci tej nocy",
+    "Perfect|Autobiografia", "Lady Pank|Mniej niż zero", "Lady Pank|Kryzysowa narzeczona", "Lombard|Szklana pogoda",
+    "Lombard|Przeżyj to sam", "Maanam|Kocham cię, kochanie moje", "Urszula|Dmuchawce, latawce, wiatr",
+    "Bajm|Co mi Panie dasz", "Bajm|Biała armia", "Maryla Rodowicz|Niech żyje bal", "Urszula|Malinowy król",
+    "Kombi|Słodkiego, miłego życia", "Zbigniew Wodecki|Chałupy Welcome To", "Republika|Telefony",
+    "Kult|Polska", "Kult|Arahja", "Dżem|Wehikuł czasu", "Chłopcy z Placu Broni|Kocham wolność",
+    // lata 90.
+    "Lady Pank|Zawsze tam, gdzie ty", "Big Cyc|Berlin Zachodni", "T.Love|Warszawa", "T.Love|King", "Dżem|List do M.",
+    "Wilki|Son of the Blue Sky", "Hey|Teksański", "Edyta Górniak|To nie ja!", "Justyna Steczkowska|Dziewczyna Szamana",
+    "Varius Manx|Orła cień", "O.N.A.|Kiedy powiem sobie dość", "Elektryczne Gitary|Co ty tutaj robisz",
+    "Kazik|12 groszy", "Budka Suflera|Takie tango", "Republika|Mamona", "Kult|Baranek", "Kayah|Prawy do lewego",
+    "Myslovitz|Długość dźwięku samotności"],
+  pl_pop: [
+    // 2000–2009
+    "Budka Suflera|Bal wszystkich świętych", "Brathanki|Czerwone korale",
+    "Ich Troje|Zawsze z tobą chciałbym być", "Ich Troje|Powiedz", "Wilki|Baśka",
+    "Virgin|Dżaga", "Doda|Nie daj się", "Ania Dąbrowska|Tego chciałam", "Feel|A gdy jest już ciemno",
+    "Kombii|Pokolenie", "Liber|Nowe szanse", "Andrzej Piaseczny|Chodź, przytul, przebacz",
+    // 2010+
+    "Brodka|Granda", "Sylwia Grzeszczak|Małe rzeczy", "Weekend|Ona tańczy dla mnie", "Enej|Skrzydlate ręce",
+    "Kamil Bednarek|Cisza", "Donatan|My Słowianie", "Dawid Podsiadło|Trójkąty i kwadraty",
+    "Sarsa|Naucz mnie", "Kortez|Zostań", "Michał Szpak|Color of Your Life", "Krzysztof Zalewski|Miłość, miłość",
+    "Dawid Podsiadło|Małomiasteczkowy", "Dawid Podsiadło|Nie ma fal", "Kwiat Jabłoni|Dziś późno pójdę spać",
+    "Roksana Węgiel|Anyone I Want to Be", "Viki Gabor|Superhero", "Mrozu|Za daleko", "Mrozu|Miliony monet",
+    "sanah|Szampan", "sanah|Ale jazz!", "sanah|Ostatnia nadzieja", "sanah|Melodia", "Ochman|River", "Blanka|Solo",
+    "Luna|The Tower", "Justyna Steczkowska|Gaja", "Sylwia Grzeszczak|Och i ach", "Sylwia Grzeszczak|Księżniczka",
+    "Margaret|Cool Me Down", "Ewa Farna|Cicho", "Ania Wyszkoni|Czy ten pan i pani", "Ewelina Lisowska|Nieodporny rozum",
+    "Cleo|Zabiorę nas", "Dawid Podsiadło|Post", "Daria Zawiałow|Kaonashi", "Natalia Nykiel|Error",
+    "Ralph Kaminski|Kosmiczne energie"],
+  pl_rap: [
+    // klasyki gatunku (Karol wybrał, które zostają)
+    "Paktofonika|Jestem Bogiem", "Peja|Głucha noc", "Grubson|Na szczycie",
+    "Tymek|Język ciała", "Taco Hemingway|Następna stacja",
+    "Taco Hemingway|Deszcz na betonie", "Taco Hemingway|Polskie tango", "Taconafide|Tamagotchi",
+    "Quebonafide|Bubbletea", "Mata|Patointeligencja", "Mata|Kiss Cam", "Young Leosia|Szklanki",
+    "Young Leosia|Jungle Girl", "Oki|Doja", "White 2115|Rockstar", "Żabson|Puerto Bounce",
+    "Pezet|Dom nad wodą", "Kubi Producent|Woda księżycowa",
+    // nowsze (2016+), tytuły sprawdzone w iTunes
+    "PRO8L3M|Molly", "Quebonafide|Madagaskar", "Quebonafide|Candy", "Taco Hemingway|Nostalgia",
+    "Sokół|Świadomy sen", "Bedoes 2115|Chłopaki nie płaczą", "Bedoes 2115|Kwiat polskiej młodzieży",
+    "Kizo|Czempion", "KęKę|Zrobiłeś to chłopak", "Mata|Schodki", "Mata|Żółte flamastry i grube katechetki",
+    "Mata|100 dni do matury", "Bedoes 2115|1998 (mam to we krwi)", "Taco Hemingway|W piątki leżę w wannie",
+    "OKI|Kochać bloki", "Smolasty|Tusz", "Żabson|Floyd Mayweather", "Young Igi|Promienie słońca",
+    "Tymek|Lekarstwo", "White 2115|Gubię kroki", "Quebonafide|Aspartam", "Quebonafide|Tokyo2020",
+    "Quebonafide|Szubienicapestycydybroń", "OKI|Pull Up Faded", "Białas|Drift", "Szczyl|Banda",
+    "Kukon|Dziewczyna z biblioteki", "Sobel|Cześć, jak się masz?", "Sobel|Fiołkowe pole",
+    "Young Leosia|Baila Ella", "Hodak|Nieważne", "Young Leosia|Rok Tygrysa", "Smolasty|Duże oczy",
+    "Gibbs|Piękny świat", "Gibbs|Czerwone łzy", "Kizo|Taxi", "Sobel|Kochasz?", "bambi|Czemu nie śpisz?",
+    "Chivas|Prawie straciłem głos", "Fukaj|Zabiorę cię tam", "Taco Hemingway|Zakochałem się pod apteką"],
+  sw_klasyki: [
+    "Elvis Presley|Jailhouse Rock", "Ben E. King|Stand by Me", "The Beatles|Yesterday", "Louis Armstrong|What a Wonderful World",
+    "The Beatles|Hey Jude", "The Rolling Stones|(I Can't Get No) Satisfaction", "John Lennon|Imagine",
+    "Queen|Bohemian Rhapsody", "Queen|Don't Stop Me Now", "ABBA|Dancing Queen", "ABBA|Mamma Mia", "Bee Gees|Stayin' Alive",
+    "Boney M.|Rasputin", "Village People|Y.M.C.A.", "Pink Floyd|Another Brick in the Wall", "Gloria Gaynor|I Will Survive",
+    "AC/DC|Highway to Hell", "Toto|Africa", "Survivor|Eye of the Tiger", "Michael Jackson|Billie Jean",
+    "Michael Jackson|Thriller", "The Police|Every Breath You Take", "Eurythmics|Sweet Dreams",
+    "Cyndi Lauper|Girls Just Want to Have Fun", "a-ha|Take On Me", "Modern Talking|You're My Heart, You're My Soul",
+    "Europe|The Final Countdown", "Bon Jovi|Livin' on a Prayer", "Whitney Houston|I Wanna Dance with Somebody",
+    "Rick Astley|Never Gonna Give You Up", "Guns N' Roses|Sweet Child O' Mine", "Madonna|Like a Prayer",
+    "Roxette|It Must Have Been Love", "Scorpions|Wind of Change", "Nirvana|Smells Like Teen Spirit",
+    "Oasis|Wonderwall", "Spice Girls|Wannabe", "Aqua|Barbie Girl",
+    "Celine Dion|My Heart Will Go On", "Britney Spears|...Baby One More Time", "Backstreet Boys|I Want It That Way",
+    "Vengaboys|Boom, Boom, Boom, Boom!!", "Ricky Martin|Livin' la Vida Loca"],
+  sw_pop: [
+    "Kylie Minogue|Can't Get You Out of My Head", "Beyoncé|Crazy in Love", "Beyoncé|Single Ladies",
+    "Shakira|Hips Don't Lie", "Rihanna|Umbrella", "Rihanna|Diamonds", "Lady Gaga|Poker Face", "Lady Gaga|Bad Romance",
+    "Coldplay|Viva la Vida", "Katy Perry|Firework", "Bruno Mars|Just the Way You Are", "Adele|Rolling in the Deep",
+    "Maroon 5|Moves Like Jagger", "Gotye|Somebody That I Used to Know", "PSY|Gangnam Style", "Daft Punk|Get Lucky",
+    "Pharrell Williams|Happy", "Avicii|Wake Me Up", "Sia|Chandelier", "Taylor Swift|Shake It Off",
+    "Mark Ronson|Uptown Funk", "Justin Timberlake|Can't Stop the Feeling!", "Ed Sheeran|Shape of You",
+    "Ed Sheeran|Perfect", "Billie Eilish|Bad Guy", "The Weeknd|Blinding Lights", "Dua Lipa|Levitating",
+    "Olivia Rodrigo|Drivers License", "Harry Styles|As It Was", "Taylor Swift|Anti-Hero", "Miley Cyrus|Flowers",
+    "Sabrina Carpenter|Espresso", "Lady Gaga|Die with a Smile"],
+  sw_rap: [
+    "Vanilla Ice|Ice Ice Baby", "MC Hammer|U Can't Touch This", "House of Pain|Jump Around",
+    "Cypress Hill|Insane in the Brain", "The Notorious B.I.G.|Juicy", "Coolio|Gangsta's Paradise",
+    "2Pac|California Love", "Will Smith|Men in Black", "Dr. Dre|Still D.R.E.", "Eminem|The Real Slim Shady",
+    "Eminem|Without Me", "Eminem|Lose Yourself", "Missy Elliott|Get Ur Freak On", "Nelly|Hot in Herre",
+    "50 Cent|In da Club", "OutKast|Hey Ya!", "Snoop Dogg|Drop It Like It's Hot", "Kanye West|Stronger",
+    "Jay-Z|Empire State of Mind", "Macklemore|Thrift Shop", "Wiz Khalifa|See You Again", "Kendrick Lamar|HUMBLE.",
+    "Post Malone|rockstar", "Drake|God's Plan", "Travis Scott|SICKO MODE", "Lil Nas X|Old Town Road",
+    "Kendrick Lamar|Not Like Us"],
+};
+// Zestawy = przyciski na stronie; każdy łączy jedną lub kilka grup.
+const PRESETS = [
+  { label: "Polski rap", groups: ["pl_rap"] },
+  { label: "Polski pop", groups: ["pl_pop"] },
+  { label: "Polskie klasyki", groups: ["pl_klasyki"] },
+  { label: "Rap (PL + świat)", groups: ["pl_rap", "sw_rap"] },
+  { label: "Pop (PL + świat)", groups: ["pl_pop", "sw_pop"] },
+  { label: "Klasyki (PL + świat)", groups: ["pl_klasyki", "sw_klasyki"] },
+  { label: "Mix wszystkiego", groups: Object.keys(GROUPS) },
+];
+// "Długość" -> "dlugosc": bez polskich znaków i interpunkcji, żeby porównywać tytuły
+const norm = s => String(s || "").toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[^a-z0-9]/g, "");
+const VERSION_WORDS = /live|remix|\bmix\b|jazzowo|karaoke|instrumental|cover|acoustic|akustycz|koncert|tribute|version|wersja|performance|\balt\b/i;
+// Wybiera najlepszy wynik: punkty za zgodny tytuł i wykonawcę, kara za wersje live/remix/cover.
+function pickBest(results, title, artist) {
+  const t = norm(title), a = norm(artist);
+  let best = null, bestScore = 0;
+  for (const r of results) {
+    const rt = norm(r.title), ra = norm(r.artist);
+    let s = rt === t ? 3 : rt.startsWith(t) ? 2 : rt.includes(t) ? 1 : 0;
+    if (!s) continue;                                   // tytuł musi pasować
+    if (ra === a) s += 5; else if (ra.includes(a)) s += 4;
+    else continue;                                      // i wykonawca też (inaczej to cover)
+    if (VERSION_WORDS.test(r.title)) s -= 3;
+    // przy remisie wygrywa krótszy tytuł — zwykle to oryginał, bez dopisków w nawiasach
+    if (s > bestScore || (s === bestScore && best && r.title.length < best.title.length)) { best = r; bestScore = s; }
+  }
+  return best ? { ...best, score: bestScore } : null;   // 8 = dokładny tytuł i dokładny wykonawca
+}
+async function addPreset(preset, btn) {
+  const all = preset.groups.flatMap(g => GROUPS[g]);
+  const pool = shuffle(all.filter(q => !songs.some(s => s.query === q))).slice(0, 12);
+  if (!pool.length) return alert("Wszystkie piosenki z tego zestawu są już na liście.");
+  const label = btn.textContent; btn.disabled = true;
+  let added = 0;
+  for (let i = 0; i < pool.length; i++) {
+    btn.textContent = `Dodaję ${i + 1}/${pool.length}…`;
+    const [artist, title] = pool[i].split("|");
+    try {
+      const q = `${artist} ${title}`;
+      let r = pickBest(await search(q), title, artist);
+      if (!r || r.score < 8) {         // brak albo nie idealne trafienie (live, remiks, inny wykonawca) — sprawdź Deezer
+        const d = pickBest(await search(q, "deezer"), title, artist);
+        if (d && (!r || d.score > r.score)) r = d;
+      }
+      if (r && !songs.some(s => s.preview === r.preview)) {
+        delete r.score;
+        songs.push({ ...r, query: pool[i] }); added++; saveSongs();
+      }
+    } catch (_) {}
+    await new Promise(res => setTimeout(res, 300));   // iTunes nie lubi zbyt szybkich zapytań
+  }
+  btn.textContent = label; btn.disabled = false;
+  if (!added) alert("Nie udało się nic dodać — sprawdź internet.");
+}
+for (const p of PRESETS) {
+  const n = p.groups.reduce((sum, g) => sum + GROUPS[g].length, 0);
+  const b = document.createElement("button");
+  b.textContent = `+ ${p.label}`;
+  b.title = `${n} piosenek w puli`;
+  b.onclick = () => addPreset(p, b);
+  $("presetBtns").appendChild(b);
+}
+
+// ------------------------------------------------ pliki z komputera
+$("filesBtn").onclick = () => $("files").click();
+$("files").onchange = e => {
+  for (const f of e.target.files) {
+    songs.push({ title: f.name.replace(/\.[^.]+$/, ""), artist: "", art: "", preview: URL.createObjectURL(f),
+      source: "plik (do odświeżenia strony)", local: true });
+  }
+  e.target.value = "";
+  saveSongs();
+};
+
+// --------------------------------------------------------- playlista
+function renderPlaylist() {
+  $("plCount").textContent = songs.length ? `(${songs.length})` : "";
+  $("tCount").textContent = songs.length ? `(${songs.length})` : "";
+  if (!songs.length) { $("playlist").innerHTML = '<div class="empty">Lista jest pusta. Dodaj piosenki po lewej.</div>'; return; }
+  $("playlist").innerHTML = songs.map((s, i) => `
+    <div class="item ${previewKey === s.preview ? "playing" : ""}">
+      <div class="n">${i + 1}</div>${artHtml(s)}
+      <div><div class="t">${esc(s.title)}</div><div class="a">${esc(s.artist)} <span class="src">· ${esc(s.source)}</span></div></div>
+      <div class="acts"><button data-prev="${i}" title="Odsłuch">${previewKey === s.preview ? "⏸" : "▶"}</button>
+        <button data-up="${i}" title="W górę">↑</button><button data-down="${i}" title="W dół">↓</button>
+        <button data-del="${i}" title="Usuń">✕</button></div>
+    </div>`).join("");
+}
+$("playlist").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const d = b.dataset;
+  if (d.prev) { togglePreview(songs[+d.prev].preview); renderResults(); }
+  if (d.del) songs.splice(+d.del, 1);
+  if (d.up && +d.up > 0) { const i = +d.up; [songs[i - 1], songs[i]] = [songs[i], songs[i - 1]]; }
+  if (d.down && +d.down < songs.length - 1) { const i = +d.down; [songs[i + 1], songs[i]] = [songs[i], songs[i + 1]]; }
+  saveSongs();
+};
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+$("shuffleBtn").onclick = () => { shuffle(songs); saveSongs(); };
+$("clearBtn").onclick = () => { if (confirm("Usunąć wszystkie piosenki z listy?")) { songs = []; saveSongs(); } };
+$("startBtn").onclick = () => { if (!songs.length) return alert("Najpierw dodaj piosenki."); showTab("game"); startGame(); };
+
+// ================================================================ GRA
+function startGame() {
+  preview.pause(); previewKey = null;
+  idx = 0;
+  $("podium").style.display = "none";
+  loadSong();
+}
+
+function loadSong() {
+  const s = songs[idx];
+  audio.pause();
+  audio.src = s.preview;
+  audio.currentTime = 0;
+  timeUp = false;
+  host("next", { songNo: idx + 1, total: songs.length });
+}
+
+// Fragmenty z Deezera mają link ważny kilka godzin — gdy wygaśnie, szukamy go od nowa.
+audio.onerror = async () => {
+  const s = songs[idx];
+  if (!s || s.local || s.retried) return;
+  s.retried = true;
+  try {
+    // szukamy w tym samym źródle i wybieramy dokładnie tę piosenkę, nie pierwszy lepszy wynik
+    const res = await search(`${s.artist} ${s.title}`, s.source === "Deezer" ? "deezer" : "auto");
+    const r = pickBest(res, s.title, s.artist) || res[0];
+    if (r) { s.preview = r.preview; saveSongs(); audio.src = r.preview; if (state && state.phase === "open") audio.play(); }
+  } catch (_) {}
+};
+
+function currentAnswer() {
+  const s = songs[idx] || {};
+  return { title: s.title, artist: s.artist, art: s.art };
+}
+
+function play() {
+  if (idx < 0 || !state) return;
+  if (state.phase === "buzzed" || timeUp) return;
+  if (state.phase === "reveal") { audio.paused ? audio.play() : audio.pause(); return; }  // dosłuchanie po odpowiedzi
+  if (state.phase === "open") { audio.pause(); host("pause"); return; }
+  audio.play().catch(() => {});
+  host("open");
+}
+function correct() {
+  if (!state) return;
+  if (mode === "buzzin") return reveal();
+  if (state.phase !== "buzzed") return;
+  const pts = $("bonus").checked ? (buzzT < 10 ? 3 : buzzT < 20 ? 2 : 1) : 1;
+  host("correct", { points: pts, answer: currentAnswer() });
+  audio.play().catch(() => {});
+}
+function wrong() {
+  if (!state || state.phase !== "buzzed") return;
+  host("wrong");
+  if (!timeUp) audio.play().catch(() => {});
+}
+function reveal() {
+  if (idx < 0 || !state || state.phase === "reveal") return;
+  host("reveal", { answer: currentAnswer() });
+  audio.play().catch(() => {});
+}
+function next() {
+  if (idx < 0) return;
+  if (idx + 1 >= songs.length) return finish();
+  idx++;
+  loadSong();
+}
+function finish() {
+  audio.pause();
+  idx = songs.length;   // poza listą
+  const top = [...(state?.players || [])].sort((a, b) => b.score - a.score);
+  $("podList").innerHTML = top.length
+    ? top.slice(0, 5).map((p, i) => `<li>${i + 1}. ${esc(p.name)} — ${p.score} pkt</li>`).join("")
+    : "<li>Brak graczy</li>";
+  host("next", { songNo: 0, total: 0 });
+  $("podium").style.display = "flex";
+}
+
+$("playBtn").onclick = play;
+$("okBtn").onclick = correct;
+$("noBtn").onclick = wrong;
+$("revealBtn").onclick = reveal;
+$("nextBtn").onclick = next;
+document.addEventListener("keydown", e => {
+  if (!$("tabGame").classList.contains("on") || e.target.matches("input, select")) return;
+  const k = e.key;
+  if (k === " ") { e.preventDefault(); play(); }
+  else if (k === "Enter") { e.preventDefault(); correct(); }
+  else if (k === "Backspace") { e.preventDefault(); wrong(); }
+  else if (k === "o" || k === "O") reveal();
+  else if (k === "n" || k === "N" || k === "ArrowRight") next();
+});
+
+audio.onended = () => {
+  if (!state) return;
+  if (state.phase === "open" || state.phase === "paused") { timeUp = true; host("pause"); renderGame(); }
+};
+
+// Dźwięk "buzz" generowany w przeglądarce (bez plików)
+let actx = null;
+function buzzSound() {
+  try {
+    actx = actx || new AudioContext();
+    const t = actx.currentTime;
+    [[880, 0], [1320, 0.12]].forEach(([f, d]) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = "square"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.22);
+      o.connect(g).connect(actx.destination); o.start(t + d); o.stop(t + d + 0.25);
+    });
+  } catch (_) {}
+}
+
+// ------------------------------------------- reakcja na nowy stan gry
+function onState(s) {
+  state = s;
+  if (state.phase === "buzzed" && lastPhase !== "buzzed") {
+    audio.pause();
+    buzzT = audio.currentTime;
+    buzzSound();
+  }
+  lastPhase = state.phase;
+  renderGame(); renderBoard();
+}
+
+function renderGame() {
+  if (!state) return;
+  const ph = state.phase;
+  const inGame = idx >= 0 && idx < songs.length;
+  const who = state.players.find(p => p.id === state.buzzedBy);
+  $("songNo").textContent = inGame ? `Piosenka ${idx + 1} / ${songs.length}` : "";
+  $("game").style.display = inGame && ph !== "reveal" ? "block" : "none";
+  $("reveal").style.display = inGame && ph === "reveal" ? "flex" : "none";
+  $("eq").className = "eq" + (ph === "open" && !timeUp ? " on" : "") + (audio.paused ? " paused" : "");
+
+  const st = $("status"), sub = $("sub");
+  st.className = "";
+  if (timeUp && ph !== "buzzed") { st.textContent = "Czas minął!"; st.className = "bad"; sub.textContent = "Pokaż odpowiedź (O)"; }
+  else if (ph === "open") { st.textContent = "Słuchajcie…"; sub.textContent = mode === "own" ? "Naciskajcie WIEM! na telefonach" : "Naciskajcie na buzzin.live"; }
+  else if (ph === "paused") { st.textContent = "Pauza"; sub.textContent = "Spacja = wznów"; }
+  else if (ph === "buzzed") { st.textContent = who ? who.name : "Ktoś"; st.className = "buzz"; sub.textContent = "Jaki to tytuł?"; }
+  else { st.textContent = "Gotowi?"; sub.textContent = "Spacja = start muzyki"; }
+
+  if (ph === "reveal" && state.answer) {
+    const a = state.answer;
+    $("rArt").src = a.art || ""; $("rArt").style.display = a.art ? "block" : "none";
+    $("rT").textContent = a.title; $("rA").textContent = a.artist;
+    $("rW").textContent = mode === "buzzin" ? "" : a.winner ? `${a.winner} +${a.points} pkt!` : "Nikt nie zgadł";
+  }
+
+  if (ph === "buzzed" && $("bonus").checked && mode === "own") {
+    const p = buzzT < 10 ? 3 : buzzT < 20 ? 2 : 1;
+    $("pts").textContent = `Nacisnął w ${buzzT.toFixed(1)} s → ${p} pkt za dobrą odpowiedź`;
+  } else $("pts").textContent = "";
+
+  $("playBtn").textContent = ph === "open" || (ph === "reveal" && !audio.paused) ? "⏸ Pauza" : "▶ Graj";
+  $("playBtn").disabled = !inGame || ph === "buzzed" || (timeUp && ph !== "reveal");
+  $("okBtn").disabled = mode === "own" ? ph !== "buzzed" : !inGame || ph === "reveal";
+  $("noBtn").disabled = ph !== "buzzed";
+  $("noBtn").style.display = mode === "own" ? "" : "none";
+  $("okBtn").style.display = mode === "own" ? "" : "none";
+  $("revealBtn").disabled = !inGame || ph === "reveal";
+  $("nextBtn").disabled = !inGame;
+  $("nextBtn").textContent = idx + 1 >= songs.length ? "Zakończ grę →" : "Następna →";
+}
+audio.onplay = audio.onpause = renderGame;
+
+// pasek czasu fragmentu
+setInterval(() => {
+  const d = audio.duration && isFinite(audio.duration) ? audio.duration : 30;
+  $("bar").style.width = Math.min(100, (audio.currentTime / d) * 100) + "%";
+}, 100);
+
+function renderBoard() {
+  if (!state) return;
+  const ps = [...state.players].sort((a, b) => b.score - a.score);
+  $("board").innerHTML = ps.length ? ps.map((p, i) => `
+    <div class="pl ${p.id === state.buzzedBy ? "buzzed" : ""} ${p.lockedOut ? "out" : ""}">
+      <div class="pos">${i + 1}.</div>
+      <div class="nm"><span class="dot ${p.online ? "" : "off"}"></span>${esc(p.name)}</div>
+      <div class="bt"><button data-plus="${p.id}">+1</button><button data-minus="${p.id}">−1</button><button data-kick="${p.id}" title="Usuń gracza">✕</button></div>
+      <div class="sc">${p.score}</div>
+    </div>`).join("") : '<div class="empty">Czekamy na graczy…<br>Zeskanujcie kod QR.</div>';
+}
+$("board").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.plus) host("score", { id: b.dataset.plus, delta: 1 });
+  if (b.dataset.minus) host("score", { id: b.dataset.minus, delta: -1 });
+  if (b.dataset.kick && confirm("Usunąć tego gracza?")) host("kick", { id: b.dataset.kick });
+};
+$("resetScores").onclick = () => confirm("Wyzerować wszystkie punkty?") && host("resetScores");
+$("newGame").onclick = () => confirm("Usunąć wszystkich graczy? (będą musieli dołączyć od nowa)") && host("newGame");
+
+// -------------------------------------------------- tryb buzzerów
+function applyMode() {
+  $("mode").value = mode;
+  $("ownBox").style.display = mode === "own" ? "flex" : "none";
+  $("buzzinBox").style.display = mode === "buzzin" ? "flex" : "none";
+  if (mode === "buzzin" && !$("buzzinFrame").src) $("buzzinFrame").src = "https://buzzin.live/host";
+  $("bonus").parentElement.style.display = mode === "own" ? "" : "none";
+  renderGame();
+}
+$("mode").onchange = e => { mode = e.target.value; localStorage.setItem("zm_mode", mode); applyMode(); };
+
+// ----------------------------------------------------------- start
+renderPlaylist();
+applyMode();
+changed();      // pokaż graczy zapamiętanych przed odświeżeniem strony
+openRoom();
+</script>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#120d2b">
+<title>Zgadnij Melodię — buzzer</title>
+<!-- PeerJS: łączy ten telefon bezpośrednio z ekranem prowadzącego (WebRTC) -->
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root {
+    --bg: #120d2b; --panel: #1d1642; --text: #f4f1ff; --muted: #a59fd0;
+    --go: #19d27a; --first: #ffc93c; --out: #ff4d6d; --wait: #3a3270;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
+    touch-action: manipulation; overscroll-behavior: none; }
+
+  /* ---- dołączanie ---- */
+  #join { margin: auto; width: min(92vw, 420px); text-align: center; padding: 24px; }
+  #join h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -0.5px; }
+  #join h1 span { color: var(--first); }
+  #join p { color: var(--muted); margin: 0 0 28px; }
+  #join input { width: 100%; font-size: 24px; padding: 16px 18px; border-radius: 14px; margin-bottom: 12px;
+    border: 2px solid #4b4290; background: var(--panel); color: var(--text); outline: none; text-align: center; }
+  #join input:focus { border-color: var(--first); }
+  #room { text-transform: uppercase; letter-spacing: 4px; }
+  #join button { margin-top: 4px; width: 100%; font-size: 22px; font-weight: 700; padding: 16px;
+    border: 0; border-radius: 14px; background: var(--first); color: #241a00; }
+  #join button:disabled { opacity: .5; }
+  #joinErr { color: var(--out); min-height: 1.4em; margin-top: 12px; }
+
+  /* ---- gra ---- */
+  #game { display: none; flex: 1; flex-direction: column; padding: 14px 16px 22px; gap: 14px; }
+  .top { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
+  .top .me { font-weight: 700; }
+  .top .score { background: var(--panel); padding: 6px 14px; border-radius: 999px; }
+  .top .score b { color: var(--first); }
+  #song { text-align: center; color: var(--muted); font-size: 16px; min-height: 1.3em; }
+
+  #buzz { flex: 1; display: flex; align-items: center; justify-content: center; }
+  #btn { width: min(78vw, 58vh, 420px); aspect-ratio: 1; border-radius: 50%; border: 0;
+    font-size: clamp(30px, 9vw, 54px); font-weight: 900; color: #fff; letter-spacing: 1px;
+    background: var(--wait); box-shadow: 0 14px 0 #241e4d, 0 20px 40px rgba(0,0,0,.5);
+    transition: transform .06s, background .2s; line-height: 1.1; padding: 20px; }
+  #btn.go { background: radial-gradient(circle at 35% 30%, #5cf5ad, var(--go) 55%, #0c9a56);
+    box-shadow: 0 14px 0 #0a6b3c, 0 0 60px rgba(25,210,122,.55); animation: pulse 1s infinite; }
+  #btn.go:active, #btn.pressed { transform: translateY(10px); box-shadow: 0 4px 0 #0a6b3c; }
+  #btn.first { background: radial-gradient(circle at 35% 30%, #ffe28a, var(--first) 55%, #d99a00);
+    color: #2b1f00; box-shadow: 0 14px 0 #8a6200, 0 0 80px rgba(255,201,60,.7); }
+  #btn.out { background: #5a2333; color: #ffb3c1; box-shadow: 0 14px 0 #33121c; font-size: clamp(22px, 6vw, 34px); }
+  #btn.other { background: #2c2560; font-size: clamp(22px, 6vw, 34px); }
+  #btn small { display: block; font-size: .45em; font-weight: 600; opacity: .85; margin-top: 8px; letter-spacing: 0; }
+  @keyframes pulse { 50% { transform: scale(1.03); } }
+
+  #answer { display: none; background: var(--panel); border-radius: 16px; padding: 12px; gap: 12px; align-items: center; }
+  #answer img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: #000; }
+  #answer .t { font-weight: 700; font-size: 18px; }
+  #answer .a { color: var(--muted); }
+  #answer .w { color: var(--first); font-size: 14px; margin-top: 2px; }
+  #conn { position: fixed; bottom: 6px; left: 0; right: 0; text-align: center; font-size: 13px; color: var(--out); }
+</style>
+</head>
+<body>
+
+<div id="join">
+  <h1>Zgadnij <span>Melodię</span></h1>
+  <p>Wpisz imię albo nazwę drużyny</p>
+  <input id="room" maxlength="8" autocomplete="off" placeholder="Kod pokoju">
+  <input id="name" maxlength="20" autocomplete="off" placeholder="np. Ania">
+  <button id="joinBtn">Dołącz do gry</button>
+  <div id="joinErr"></div>
+</div>
+
+<div id="game">
+  <div class="top">
+    <span class="me" id="me"></span>
+    <span class="score">Punkty: <b id="score">0</b></span>
+  </div>
+  <div id="song"></div>
+  <div id="buzz"><button id="btn">Czekaj…</button></div>
+  <div id="answer"><img id="ansArt" alt=""><div><div class="t" id="ansT"></div><div class="a" id="ansA"></div><div class="w" id="ansW"></div></div></div>
+</div>
+<div id="conn"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Kod pokoju przychodzi w linku z kodu QR (graj.html?pokoj=ABCDE); bez linku gracz go wpisuje.
+const fromLink = (new URLSearchParams(location.search).get("pokoj") || "").toUpperCase();
+let room = fromLink || localStorage.getItem("zm_room_gracz") || "";
+let myId = localStorage.getItem("zm_id");
+let myName = localStorage.getItem("zm_name") || "";
+let state = null;
+let peer = null, conn = null, retryT = null;
+let joined = false;    // ekran prowadzącego potwierdził, że jesteśmy w grze
+let wantIn = false;    // gracz chce być w grze — po zerwaniu połączenia łączymy ponownie
+
+$("name").value = myName;
+$("room").value = room;
+if (fromLink) $("room").style.display = "none";
+$("joinBtn").onclick = join;
+$("name").onkeydown = e => { if (e.key === "Enter") join(); };
+
+function join() {
+  const name = $("name").value.trim();
+  const r = $("room").value.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,8}$/.test(r)) { $("joinErr").textContent = "Wpisz kod pokoju z ekranu gry"; return; }
+  if (!name) { $("joinErr").textContent = "Wpisz imię"; return; }
+  room = r; myName = name;
+  localStorage.setItem("zm_name", myName); localStorage.setItem("zm_room_gracz", room);
+  wantIn = true;
+  $("joinErr").textContent = "Łączę z grą…"; $("joinBtn").disabled = true;
+  connect();
+}
+
+function connect() {
+  clearTimeout(retryT);
+  if (!wantIn) return;
+  if (!window.Peer) { giveUp("Nie wczytała się strona — sprawdź internet i odśwież."); return; }
+  if (!peer || peer.destroyed) {
+    peer = new Peer();                       // nasz losowy adres na serwerze PeerJS
+    peer.on("open", openConn);               // też po ponownym połączeniu (reconnect)
+    peer.on("disconnected", () => { if (!peer.destroyed) setTimeout(() => peer.disconnected && peer.reconnect(), 1500); });
+    peer.on("error", err => {
+      if (err.type === "peer-unavailable") {
+        // nie ma takiego pokoju: zły kod albo ekran gry jest zamknięty / właśnie się odświeża
+        if (!joined) { giveUp("Nie ma takiego pokoju — sprawdź kod na ekranie gry."); return; }
+        lost();
+      } else if (peer.destroyed) { peer = null; lost(); }
+    });
+  } else if (peer.open) openConn();
+  else if (peer.disconnected) peer.reconnect();
+}
+
+function openConn() {
+  if (!wantIn) return;
+  if (conn) { const old = conn; conn = null; try { old.close(); } catch (_) {} }
+  const c = peer.connect("zgadnij-melodie-" + room, { reliable: true });
+  conn = c;
+  c.on("open", () => c.send({ type: "join", id: myId, name: myName }));
+  c.on("data", onData);
+  const drop = () => { if (conn === c) { conn = null; lost(); } };
+  c.on("close", drop);
+  c.on("error", drop);
+  // gdy połączenie nie wstanie w 12 s, próbujemy od nowa
+  setTimeout(() => { if (conn === c && !c.open) { try { c.close(); } catch (_) {} drop(); } }, 12000);
+}
+
+function lost() {
+  if (!wantIn) return;
+  $("conn").textContent = "Łączenie z grą…";
+  clearTimeout(retryT);
+  retryT = setTimeout(connect, 2000);
+}
+
+function giveUp(msg) {
+  wantIn = false; joined = false;
+  clearTimeout(retryT);
+  if (conn) { try { conn.close(); } catch (_) {} conn = null; }
+  $("game").style.display = "none"; $("join").style.display = "block";
+  $("joinBtn").disabled = false;
+  $("room").style.display = "";             // pokaż pole z kodem, żeby dało się go poprawić
+  $("joinErr").textContent = msg;
+  $("conn").textContent = "";
+}
+
+// Wiadomości od ekranu prowadzącego
+function onData(msg) {
+  if (!msg || typeof msg !== "object") return;
+  if (msg.type === "joined" && typeof msg.id === "string") {
+    myId = msg.id; joined = true;
+    localStorage.setItem("zm_id", myId);
+    $("join").style.display = "none"; $("game").style.display = "flex";
+    $("me").textContent = myName;
+    $("joinErr").textContent = ""; $("joinBtn").disabled = false; $("conn").textContent = "";
+  } else if (msg.type === "state" && joined && msg.state && Array.isArray(msg.state.players)) {
+    state = msg.state; $("conn").textContent = ""; render();
+  }
+}
+
+function render() {
+  const me = state.players.find(p => p.id === myId);
+  if (!me) {                       // prowadzący usunął gracza albo zaczął nową grę
+    localStorage.removeItem("zm_id"); myId = null;
+    giveUp("Dołącz ponownie");
+    if (fromLink) $("room").style.display = "none";
+    return;
+  }
+  $("score").textContent = me.score;
+  $("song").textContent = state.songNo ? `Piosenka ${state.songNo}${state.total ? " / " + state.total : ""}` : "Czekamy na start gry";
+
+  const btn = $("btn");
+  btn.className = "";
+  const ph = state.phase;
+  const who = state.players.find(p => p.id === state.buzzedBy);
+  if (ph === "buzzed" && state.buzzedBy === myId) {
+    btn.className = "first"; btn.innerHTML = "JESTEŚ<br>PIERWSZY!<small>Mów tytuł!</small>";
+  } else if (ph === "buzzed") {
+    btn.className = "other"; btn.innerHTML = `${esc(who ? who.name : "Ktoś")}<small>odpowiada…</small>`;
+  } else if (ph === "open" && me.lockedOut) {
+    btn.className = "out"; btn.innerHTML = "Odpadasz<small>w tej piosence</small>";
+  } else if (ph === "open") {
+    btn.className = "go"; btn.innerHTML = "WIEM!";
+  } else if (ph === "reveal") {
+    btn.innerHTML = "Koniec rundy<small>czekaj na następną</small>";
+  } else {
+    btn.innerHTML = "Czekaj…<small>muzyka zaraz ruszy</small>";
+  }
+
+  const a = state.answer;
+  $("answer").style.display = ph === "reveal" && a ? "flex" : "none";
+  if (a) {
+    $("ansT").textContent = a.title; $("ansA").textContent = a.artist;
+    const art = /^https:\/\//.test(a.art || "") ? a.art : "";
+    $("ansArt").src = art; $("ansArt").style.visibility = art ? "visible" : "hidden";
+    $("ansW").textContent = a.winner ? `${a.winner} +${a.points} pkt` : "Nikt nie zgadł";
+  }
+}
+
+// pointerdown zamiast click — reaguje od razu przy dotknięciu, bez opóźnienia
+$("btn").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  if (!state || state.phase !== "open") return;
+  const me = state.players.find(p => p.id === myId);
+  if (!me || me.lockedOut) return;
+  $("btn").classList.add("pressed");
+  if (navigator.vibrate) navigator.vibrate(60);
+  if (conn && conn.open) conn.send({ type: "buzz" });
+});
+
+// Telefon z wygaszonym ekranem często zrywa połączenie — po powrocie łączymy od razu.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && wantIn && !(conn && conn.open)) connect();
+});
+
+// Po odświeżeniu strony gracz wraca automatycznie
+if (myId && myName && room) join();
+</script>
+</body>
+</html>
