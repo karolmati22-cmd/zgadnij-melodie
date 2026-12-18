@@ -276,25 +276,15 @@ function host(action, d = {}) {
   const P = game.players;
   if (action === "open") { game.phase = "open"; game.buzzedBy = null; }
   else if (action === "pause") { if (game.phase === "open") game.phase = "paused"; }
-  else if (action === "showAnswer") {           // ktoś odpowiedział — pokaż tytuł, ocena za chwilę
-    if (game.phase !== "buzzed") return false;
-    const ans = d.answer || {};
-    game.answer = { title: ans.title || "", artist: ans.artist || "", art: ans.art || "",
-                    winner: null, points: 0, pending: true };
-  } else if (action === "wrong") {
-    const who = has(game.buzzedBy) ? game.buzzedBy : null;
-    if (who) P[who].lockedOut = true;            // zła odpowiedź: ten gracz odpada w tej piosence
-    if (game.answer && game.answer.pending) {
-      // odpowiedź jest już na ekranie, więc inni nie mogą dalej zgadywać — koniec rundy bez punktów
-      Object.assign(game.answer, { pending: false, wrongBy: who ? P[who].name : null });
-      game.buzzedBy = null; game.phase = "reveal";
-    } else { game.buzzedBy = null; game.phase = "open"; }
+  else if (action === "wrong") {               // zła odpowiedź: ten gracz odpada, reszta zgaduje dalej
+    if (has(game.buzzedBy)) P[game.buzzedBy].lockedOut = true;
+    game.buzzedBy = null; game.phase = "open";
   } else if (action === "correct" || action === "reveal") {
     const ans = d.answer || {};
     let winner = null, pts = 0;
     if (action === "correct" && has(game.buzzedBy)) { winner = game.buzzedBy; pts = d.points || 1; P[winner].score += pts; }
     game.answer = { title: ans.title || "", artist: ans.artist || "", art: ans.art || "",
-                    winner: winner ? P[winner].name : null, points: pts };
+                    winner: winner ? P[winner].name : null, points: pts, timeUp: !!d.timeUp };
     game.phase = "reveal";
   } else if (action === "next") {               // nowa piosenka: wszyscy znowu mogą grać
     for (const p of Object.values(P)) p.lockedOut = false;
@@ -770,14 +760,11 @@ function correct() {
 }
 function wrong() {
   if (!state || state.phase !== "buzzed") return;
-  const shown = !!state.answer;
   host("wrong");
-  if (shown || !timeUp) audio.play().catch(() => {});   // po pokazanej odpowiedzi: dosłuchanie
+  if (!timeUp) audio.play().catch(() => {});
 }
 function reveal() {
   if (idx < 0 || !state || state.phase === "reveal") return;
-  // ktoś już odpowiedział: pokaż tytuł, a potem oceń (Dobrze / Źle) — muzyka dalej stoi
-  if (state.phase === "buzzed") { if (!state.answer) host("showAnswer", { answer: currentAnswer() }); return; }
   host("reveal", { answer: currentAnswer() });
   audio.play().catch(() => {});
 }
@@ -815,7 +802,12 @@ document.addEventListener("keydown", e => {
 
 audio.onended = () => {
   if (!state) return;
-  if (state.phase === "open" || state.phase === "paused") { timeUp = true; host("pause"); renderGame(); }
+  // Koniec fragmentu = koniec czasu: odpowiedź pokazuje się sama (do tej chwili po złej
+  // odpowiedzi inni mogą dalej naciskać). Spacja puszcza piosenkę jeszcze raz do posłuchania.
+  if (state.phase === "open" || state.phase === "paused") {
+    timeUp = true;
+    host("reveal", { answer: currentAnswer(), timeUp: true });
+  }
 };
 
 // Dźwięk "buzz" generowany w przeglądarce (bez plików)
@@ -852,7 +844,7 @@ function renderGame() {
   const inGame = idx >= 0 && idx < songs.length;
   const who = state.players.find(p => p.id === state.buzzedBy);
   $("songNo").textContent = inGame ? `Piosenka ${idx + 1} / ${songs.length}` : "";
-  const showAns = ph === "reveal" || (ph === "buzzed" && !!state.answer);   // odpowiedź na ekranie
+  const showAns = ph === "reveal";   // odpowiedź na ekranie
   $("game").style.display = inGame && !showAns ? "block" : "none";
   $("reveal").style.display = inGame && showAns ? "flex" : "none";
   $("eq").className = "eq" + (ph === "open" && !timeUp ? " on" : "") + (audio.paused ? " paused" : "");
@@ -869,10 +861,9 @@ function renderGame() {
     const a = state.answer;
     $("rArt").src = a.art || ""; $("rArt").style.display = a.art ? "block" : "none";
     $("rT").textContent = a.title; $("rA").textContent = a.artist;
-    $("rW").textContent = mode === "buzzin" ? ""
-      : ph === "buzzed" ? `Odpowiadał(a): ${who ? who.name : "?"} — dobrze (Enter) czy źle (Backspace)?`
+    $("rW").textContent = mode === "buzzin" ? (a.timeUp ? "Czas minął!" : "")
       : a.winner ? `${a.winner} +${a.points} pkt!`
-      : a.wrongBy ? `${a.wrongBy} — źle. Nikt nie zgadł` : "Nikt nie zgadł";
+      : a.timeUp ? "Czas minął — nikt nie zgadł" : "Nikt nie zgadł";
   }
 
   if (ph === "buzzed" && $("bonus").checked && mode === "own") {
@@ -886,7 +877,7 @@ function renderGame() {
   $("noBtn").disabled = ph !== "buzzed";
   $("noBtn").style.display = mode === "own" ? "" : "none";
   $("okBtn").style.display = mode === "own" ? "" : "none";
-  $("revealBtn").disabled = !inGame || ph === "reveal" || (ph === "buzzed" && !!state.answer);
+  $("revealBtn").disabled = !inGame || ph === "reveal";
   $("nextBtn").disabled = !inGame;
   $("nextBtn").textContent = idx + 1 >= songs.length ? "Zakończ grę →" : "Następna →";
 }

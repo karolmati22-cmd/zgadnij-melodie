@@ -216,14 +216,13 @@ function render() {
   }
 
   const a = state.answer;
-  $("answer").style.display = (ph === "reveal" || ph === "buzzed") && a ? "flex" : "none";
+  $("answer").style.display = ph === "reveal" && a ? "flex" : "none";
   if (a) {
     $("ansT").textContent = a.title; $("ansA").textContent = a.artist;
     const art = /^https:\/\//.test(a.art || "") ? a.art : "";
     $("ansArt").src = art; $("ansArt").style.visibility = art ? "visible" : "hidden";
-    $("ansW").textContent = ph === "buzzed" ? "Prowadzący ocenia odpowiedź…"
-      : a.winner ? `${a.winner} +${a.points} pkt`
-      : a.wrongBy ? `${a.wrongBy} — źle. Nikt nie zgadł` : "Nikt nie zgadł";
+    $("ansW").textContent = a.winner ? `${a.winner} +${a.points} pkt`
+      : a.timeUp ? "Czas minął — nikt nie zgadł" : "Nikt nie zgadł";
   }
 }
 
