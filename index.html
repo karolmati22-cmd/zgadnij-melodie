@@ -124,6 +124,33 @@
   #buzzinBox iframe { flex: 1; width: 100%; border: 0; border-radius: 12px; background: #fff; }
   .muted { color: var(--muted); }
   .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
+  /* ---------- telefon i mały tablet: wszystko w jednej kolumnie, przewija się cała strona ---------- */
+  @media (max-width: 950px) {
+    html, body { height: auto; }
+    body { min-height: 100vh; }
+    header { flex-wrap: wrap; gap: 10px 14px; padding: 12px 14px; }
+    .tabs { width: 100%; }
+    .tabs button { flex: 1; }
+    .settings { margin-left: 0; flex-wrap: wrap; gap: 8px 16px; }
+    main, .tab { height: auto; }
+    #tabList, #tabGame { grid-template-columns: minmax(0, 1fr); }
+    #tabList { gap: 14px; padding: 14px; }
+    .list { flex: none; max-height: 60vh; }
+    .item { grid-template-columns: 20px 44px minmax(0, 1fr) auto; gap: 8px; }
+    .item .t, .item .a { overflow-wrap: anywhere; }
+    .stage { padding: 24px 14px; }
+    .timer { width: 100%; }
+    .controls button { flex: 1 1 40%; min-width: 0; }
+    .keys { display: none; }
+    #reveal { flex-direction: column; gap: 16px; text-align: center; }
+    #reveal .t, #reveal .a, #podium li { overflow-wrap: anywhere; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    .pl .bt { opacity: 1; }
+    #buzzinBox iframe { flex: none; height: 70vh; }
+  }
+  @media (max-width: 480px) {
+    .item .acts { grid-column: 3; }          /* przyciski pod tytułem, żeby tytuł miał miejsce */
+  }
 </style>
 </head>
 <body>
