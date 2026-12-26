@@ -99,12 +99,12 @@
   #songNo { color: var(--muted); font-weight: 600; font-size: clamp(16px, 1.5vw, 24px); }
   #game { width: 100%; }
   #status { font-family: var(--display); font-size: clamp(40px, 5.4vw, 96px); line-height: 1.1; margin-top: 18px; overflow-wrap: anywhere; }
-  #status.buzz { font-size: clamp(56px, 9vw, 170px); margin: 0; animation: pop .35s cubic-bezier(.2, 1.4, .4, 1); }
+  #status.buzz { font-size: clamp(56px, min(9vw, 17vh), 170px); margin: 0; animation: pop .35s cubic-bezier(.2, 1.4, .4, 1); }
   #sub { color: var(--muted); font-size: clamp(17px, 1.7vw, 28px); min-height: 1.3em; margin-top: 4px; }
   @keyframes pop { from { transform: scale(.7); opacity: 0; } }
 
   /* płyta: .disc to winyl z rowkami, .label to kręcąca się naklejka, .arm to ramię (kąt liczony z --p = postęp 0..1) */
-  .eq { --s: min(38vh, 40vw, 460px); position: relative; width: var(--s); height: var(--s); margin: 0 auto; }
+  .eq { --s: clamp(110px, 100vh - 470px, min(40vw, 460px)); position: relative; width: var(--s); height: var(--s); margin: 0 auto; }
   .disc { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 18px 40px rgba(0,0,0,.35);
     background:
       conic-gradient(from 20deg, transparent 0 8%, rgba(255,255,255,.17) 13%, transparent 19% 58%, rgba(255,255,255,.17) 63%, transparent 69%),
@@ -125,8 +125,17 @@
   .timer div { height: 100%; width: 0; background: var(--text); }
   .timer::before, .timer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 33.3%; width: 3px; background: var(--bg); }
   .timer::after { left: 66.6%; }
-  #pts { font-weight: 600; font-size: 18px; min-height: 1.2em; }
-  #tabGame[data-ph=none] .timer, #tabGame[data-ph=end] :is(.timer, .controls, .keys) { display: none; }
+  /* podpisy pod paskiem: ile punktów jest teraz do zdobycia (.now = bieżąca część) */
+  .zones { display: grid; grid-template-columns: repeat(3, 1fr); width: min(640px, 80%); margin-top: -8px; color: var(--muted); font-size: 18px; font-weight: 600; }
+  .zones[hidden] { display: none; }
+  .zones span { justify-self: center; padding: 2px 14px; border-radius: 99px; }
+  .zones .now { background: var(--text); color: var(--panel); font-weight: 700; }
+  #tabGame[data-ph=buzzed] .zones .now { color: var(--gold); }
+  #tabGame[data-ph=reveal] .zones { display: none; }
+  #pts { font-weight: 600; font-size: 18px; }
+  #pts:empty { display: none; }
+  #tabGame[data-ph=none] .timer, #tabGame[data-ph=end] :is(.timer, .zones, .controls, .keys) { display: none; }
+  #tabGame[data-ph=none] .zones { display: none; }
   #tabGame[data-ph=none] .stage::before { content: "Najpierw dodaj piosenki"; font-family: var(--display); font-size: clamp(32px, 4vw, 64px); }
 
   /* odpowiedź: okładka, z której wysuwa się płyta */
@@ -202,7 +211,7 @@
     .item .t, .item .a { overflow-wrap: anywhere; }
     .stage { padding: 24px 14px; border-radius: 0; min-height: 70vh; }
     .eq { --s: min(62vw, 40vh); }
-    .timer { width: 100%; }
+    .timer, .zones { width: 100%; }
     .controls { width: 100%; }
     .controls button { flex: 1 1 40%; min-width: 0; padding: 13px 10px; }
     .keys { display: none; }
@@ -310,6 +319,7 @@
       <div id="reveal"><div class="sleeve"><img id="rArt" alt=""></div><div><div class="t" id="rT"></div><div class="a" id="rA"></div><div class="w" id="rW"></div></div></div>
       <div id="podium"><h2>Koniec gry!</h2><ol id="podList"></ol></div>
       <div class="timer"><div id="bar"></div></div>
+      <div class="zones" id="zones"><span>3 pkt</span><span>2 pkt</span><span>1 pkt</span></div>
       <div id="pts"></div>
       <div class="controls">
         <button class="primary" id="playBtn">▶ Graj</button>
@@ -1186,6 +1196,10 @@ setInterval(() => {
   const part = Math.min(1, audio.currentTime / d);
   $("bar").style.width = part * 100 + "%";
   $("eq").style.setProperty("--p", part);   // ramię gramofonu przesuwa się razem z czasem
+  // podpisy 3/2/1 pkt: te same progi co w correct() (10 s i 20 s); bez bonusu są ukryte
+  const zone = audio.currentTime < 10 ? 0 : audio.currentTime < 20 ? 1 : 2;
+  [...$("zones").children].forEach((el, i) => el.classList.toggle("now", i === zone));
+  $("zones").hidden = !$("bonus").checked || mode !== "own";
 }, 100);
 
 function renderBoard() {
