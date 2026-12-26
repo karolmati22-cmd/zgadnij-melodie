@@ -33,7 +33,7 @@
   .tabs button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; }
   .tabs button.on { background: var(--panel); border-color: var(--line); color: var(--text); }
   .settings { margin-left: auto; display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 14px; }
-  .settings select { font: inherit; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .settings select, #plHowMany { font: inherit; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
   main { flex: 1; min-height: 0; }
   .tab { display: none; height: 100%; }
   .tab.on { display: grid; }
@@ -184,6 +184,17 @@
       <div class="hint">Fragmenty 30 s z iTunes (zapasowo Deezer) — darmowe, bez logowania. ▶ = odsłuch tylko dla Ciebie.</div>
       <div class="hint" style="margin-bottom:4px">Gotowe zestawy — każde kliknięcie dodaje 12 losowych piosenek:</div>
       <div class="row" id="presetBtns"></div>
+      <div class="hint" style="margin:8px 0 4px">Własna playlista — wklej link do publicznej playlisty z Deezera:</div>
+      <div class="row">
+        <input type="text" id="plLink" placeholder="https://www.deezer.com/pl/playlist/…">
+        <select id="plHowMany" title="Ile piosenek dodać">
+          <option value="20">20 losowych</option>
+          <option value="50">50 losowych</option>
+          <option value="0">wszystkie</option>
+        </select>
+        <button id="plLinkBtn">Wczytaj</button>
+      </div>
+      <div class="hint" id="plLinkMsg" role="status"></div>
       <div class="row" style="margin-top:8px">
         <button id="filesBtn">+ Pliki z komputera</button>
         <input type="file" id="files" accept="audio/*" multiple hidden>
@@ -597,6 +608,76 @@ const GROUPS = {
     "Young Leosia|Baila Ella", "Hodak|Nieważne", "Young Leosia|Rok Tygrysa", "Smolasty|Duże oczy",
     "Gibbs|Piękny świat", "Gibbs|Czerwone łzy", "Kizo|Taxi", "Sobel|Kochasz?", "bambi|Czemu nie śpisz?",
     "Chivas|Prawie straciłem głos", "Fukaj|Zabiorę cię tam", "Taco Hemingway|Zakochałem się pod apteką"],
+  // Playlista znajomych ze Spotify "SYLWESTER KASZUBY OGIEŃ" (przepisana 26.12.2026, bez powtórek).
+  // Pominięte, bo nie ma ich ani w iTunes, ani w Deezerze: Trójkąt Bermudzki (Sentino), Call Me Baby - Luxons Remix.
+  sylwester: [
+    "Białas|Grill u Gawrona", "Solar|Intercontinental bajers", "Żabson|Sexoholik", "OKI|Worki w tłum", "Kizo|Pogo",
+    "Mata|Schodki", "Mata|Prawy do Lewego", "Taconafide|8 kobiet", "Mata|GOMBAO 33", "White 2115|Mogę Dziś Umierać",
+    "Bedoes 2115|Nadchodzi lato", "Deemz|Eldorado", "chillwagon|jumper", "SB Maffija|A nie pamiętasz jak?",
+    "Pitbull|Hotel Room Service", "Pitbull|Give Me Everything", "Pitbull|Timber", "Młody West|Bez promo", "Guzior|FALA",
+    "Guzior|STRZELAM PETEM", "White 2115|Morgan", "SB Maffija|Proste fakty", "Sobel|Kinol", "White 2115|California",
+    "Quebonafide|ŚWIATTOMÓJPLACZABAW", "Young Leosia|Przester", "Żabson|Puerto Bounce", "OKI|ILE LAT?",
+    "OKI|Amerykańskie Teledyski", "OKI|NA ZAWSZE MAŁOLAT", "Żabson|COWABONGA", "Kizo|KIEROWNIK", "Taco Hemingway|Nostalgia",
+    "Taco Hemingway|Tlen", "Diho|Szampana do ręki", "Bedoes 2115|Biały i młody", "OKI|BRAND NEW SQ8", "Szpaku|#Hot16Challenge2",
+    "OKI|ADHD", "Taco Hemingway|LECI NOWY FUTURE", "Quebonafide|Futurama 3", "White 2115|Do zachodu słońca",
+    "Białas|Mali ludzie, wielkie nieba", "White 2115|Oh oh (lalala)", "Quebonafide|ASPARTAM", "Quebonafide|Zorza",
+    "Quebonafide|Między słowami", "OKI|MVP", "Quebonafide|TOKYO2020", "OKI|Przypadkiem", "Białas|Drift", "Blacha 2115|Casablanca",
+    "Bedoes 2115|Chłopaki nie płaczą", "Bedoes 2115|Janosik", "Wiśnia Bakajoko|Nawijam i smażę",
+    "OKI|Pieniądze, Dziewczyny, Zwrotki", "ReTo|UA", "chillwagon|@ (trailer)", "Bedoes 2115|VOGUE", "Żabson|Floyd Mayweather",
+    "Mata|La La La (Oh Oh)", "Kaz Bałagane|Blueface", "Young Igi|Bestia", "Mata|Blok", "Mata|Szmata", "Mata|Patoreakcja",
+    "Paluch|Szaman", "Wac Toja|Kapitan", "Sentino|Vitalyi", "Popek|Wodospady", "OKI|Jakie To Uczucie?", "Mata|JESTEM POJ384NY",
+    "club2020|Malibu Barbie", "ReTo|Papierosy", "Sobel|SEXTAPE", "ReTo|Blask", "Żabson|Nie mam czasu na wakacje",
+    "OKI|JEREMY SOCHAN", "2115|WIĘCEJ DYMU", "Malik Montana|Do rana", "club2020|club2020", "SB Maffija|Lawenda", "ReTo|Bossman",
+    "SB Maffija|Bungee", "Bedoes 2115|Delfin", "Young Leosia|PG$", "Kizo|Nasze lato", "Young Igi|THC", "ReTo|BMW", "Żabson|ULALA",
+    "Sobel|Bandyta", "MODELKI|On Me", "Malik Montana|MÓWILI", "Bedoes 2115|FPS", "Żabson|Trapczan", "Young Igi|Mówiłaś",
+    "Mata|Papuga", "OKI|AGENT47", "Young Multi|Plecak", "Kaz Bałagane|Dr. Traphouse", "Young Igi|Robotniczy Trap",
+    "Young Igi|Polski Karnawał", "Taconafide|Kryptowaluty", "2115|KETCHUP", "White 2115|Gubię kroki", "Quebonafide|C'est la vie",
+    "Quebonafide|Wesoła ekipa", "Żabson|Pok0ra", "Young Leosia|Te numery", "SKUTE BOBO|SKUTE BOBO", "Ekipa|Zygzak",
+    "Malik Montana|Naaajak", "Taconafide|Art-B", "SB Maffija|SQNHEAD", "MIÜ|PASEK PLAYBOYA", "SB Maffija|Prometazyna",
+    "White 2115|Offwhite", "bambi|TO NIE MA ZNACZENIA", "Chivas|Prawie straciłem głos", "Kizo|Król balu", "ReTo|RS7",
+    "Żabson|Small Town Boy", "Quebonafide|Madagaskar", "ReTo|Minotaur", "Malik Montana|Jagodzianki", "Mata|PATOPROHIBICJA",
+    "Żabson|Aromatyczne Przyprawy", "Malik Montana|MIELI", "SB Maffija|Klasyczny trap", "OKI|Dzielny Pacjent",
+    "Mata|Nasza klasa ale to DRILL", "Sobel|Alien", "OKI|QUAD STUDIO FREESTYLE", "Żabson|Młody Boss", "Gedz|KOSMITA", "OKI|KAUCJA",
+    "Chivas|nóż motylkowy", "Quebonafide|GAZPROM", "Beteo|BLICKY", "slowez|NIE BĘDĘ ZA NIC PRZEPRASZAĆ", "Gang Albanii|Marihuana",
+    "Malik Montana|6.3 AMG", "GM2L|Ciapakwybujany", "Young Leosia|Skippers", "Blacha 2115|Mademoiselle",
+    "White 2115|Spadająca gwiazda", "OKI|Doja Cat", "Szpaku|RED BULL 64 BARS", "SB Maffija|Obcy", "Blacha 2115|Kevin sam w domu",
+    "Szpaku|Nemo", "Young Igi|Kush", "Popek|Pakistańskie Disco", "Gang Albanii|Albański raj", "OKI|I To Jest Fakt",
+    "Otsochodzi|WSZYSTKO MIJA", "2115|TURYSTA", "club2020|Landlord", "Malik Montana|Rundki", "Guzior|TRAPSTAR",
+    "Quebonafide|Sniffing Gas", "Młody West|MVP", "Młody West|Lifestyle Geek", "Szpaku|Hinata", "slowez|TAK SIĘ ROBI RUCHY",
+    "Białas|Święto ogródka", "Sobel|Gruby Temat", "Sobel|Pobudka", "Quebonafide|Kawa i Xanax", "OKI|Moonwalk",
+    "Quebonafide|ZŁOTEGLOBY", "Białas|PDW", "Sobel|MUSZĘ TO WYKRZYCZEĆ", "OKI|Biggie", "White 2115|Jesteśmy tu", "Frosti|Ewa Farna",
+    "bambi|GRAWITACJA", "club2020|O.N.A", "Quebonafide|Żadnych zmartwień", "Sobel|MAMA POWTARZAŁA", "Taco Hemingway|6 zer",
+    "Żabson|Supersize", "Żabson|Tesla Sport Carbon", "Kaz Bałagane|Sos, Ciuchy I Borciuchy", "Young Igi|#Hot16Challenge2",
+    "Kizo|Myto", "OKI|CERTIFIED LOVER", "chillwagon|flaga", "chillwagon|chillwagon", "chillwagon|@",
+    "Gang Albanii|Napad na bank", "White 2115|Lovestory", "Blacha 2115|HOTEL ROOM", "Malik Montana|7 5 0",
+    "po prostu Kajtek|W co ja się wjebałem", "CBW|NAGRODA NOBLA", "Jamal|Policeman", "bambi|BFF", "GENZIE|Genziara",
+    "MODELKI|Chyba że z Tobą", "Taconafide|Metallica 808", "Blacha 2115|Jolie Jolie", "Kizo|Lucky Punch", "FRIZ|VANILLA",
+    "White 2115|Za tych co nie mogą", "Żabson|Dziadyga Freestyle", "chillwagon|wowowo", "Sokół|Chcemy być wyżej",
+    "Blacha 2115|Bez moich braci", "Blacha 2115|Jedno Życie", "Dejvid|Jebiemy", "White 2115|WSZYSTKO GUCCI", "White 2115|BAUNS",
+    "VVSimon|DZIEWCZYNY Z WESTSIDE", "Żabson|Księżniczki", "Majki|Pach Pach", "Rihanna|S&M", "Majki|Kalinka", "Kesha|TiK ToK",
+    "Majki|Adieu", "Majki|Uno Momento", "Rihanna|Only Girl (In The World)", "Cypis|Niegrzeczna Studentka", "Lady Gaga|Just Dance",
+    "Beyoncé|Single Ladies (Put a Ring on It)", "Sequento|Stan Deweloperski", "Beyoncé|Crazy In Love", "David Tango|Napalona",
+    "Stynu|BALETY", "Jennifer Lopez|On The Floor", "Majki|Kwadrat", "Rihanna|Umbrella", "Britney Spears|Oops!...I Did It Again",
+    "Lady Gaga|Paparazzi", "Major SPZ|Tajlandia", "Lady Gaga|Poker Face", "WŁODAR|CO! CO! CO!", "Nicki Minaj|Starships",
+    "Katy Perry|Firework", "Katy Perry|California Gurls", "Katy Perry|I Kissed A Girl", "Britney Spears|Gimme More",
+    "Selena Gomez|Shake It Up", "Justin Bieber|Beauty And A Beat", "Rihanna|Don't Stop The Music", "50 Cent|In Da Club",
+    "David Guetta|Sexy Bitch", "Carly Rae Jepsen|Call Me Maybe", "Lil Uzi Vert|Mama, I'm Sorry", "AG|KINK", "Solar|Brudna prawda",
+    "Żabson|Trapollo", "White 2115|CALIFORNIA LOVE", "Lady Pank|Tacy sami", "Lady Pank|Mniej niż zero",
+    "Lady Pank|Kryzysowa narzeczona", "Sidney Polak|Otwieram wino", "wane|Bieg", "730 Huncho|Mami", "Hellfield|BlackBerry",
+    "maja janowska|LEJ MI BBY", "Bedoes 2115|Gang, gang, gang", "Otsochodzi|WIĘCEJ NIEBA", "Sobel|ZA KOGO MNIE MASZ?",
+    "Tax Free|WAVY (LEJ MI BBY)", "Kaz Bałagane|Kulig", "wane|Powiedz To", "Sequento|Bamboleo", "TEDE|Michael Kors",
+    "SCADI HOUSE|FANCY", "White 2115|TO COŚ", "Malik Montana|Baciata", "Sentino|FRISBEE", "Sentino|CASABLANCA", "SVM!R|GATSBY",
+    "OKI|bby blue", "OKI|jeszcze raz?", "Żabson|LOLA", "Lady Pank|Zawsze tam gdzie Ty", "Wilki|Urke", "Happysad|Zanim pójdę",
+    "Kubańczyk|Lady Pank", "Wilki|Na zawsze i na wieczność", "Jeden Osiem L|Jak zapomnieć", "Lady Pank|Na co komu dziś",
+    "Sentino|OSTATNI RAZ", "Białas|Twerk", "Marek Grechuta|Dni, których nie znamy", "Grzegorz Hyży|O Pani!",
+    "Ich Troje|Zawsze z Tobą chciałbym być", "Dżem|Wehikuł czasu", "IZZI MAD|PANCAKE", "Kubi Producent|Superman",
+    "Bedoes 2115|Gustaw", "Kubi Producent|KOSZT BYCIA BOSS", "Borixon|Jackiechan", "Żabson|DMT", "Guzior|Ninja",
+    "White 2115|TROFEA", "VVSimon|HUSTLER", "Frosti|JEST OKEJ!", "Sentino|DYLEMAT", "SB Maffija|Smażalnia",
+    "Hellfield|Czarna Beta", "Travis Scott|NO BYSTANDERS", "Żabson|Do Ziomów", "Sentino|Powww!", "Szpaku|Bajka",
+    "Sean Paul|She Doesn't Mind", "Snoop Dogg|Young, Wild & Free", "Bungee|AUTOBANA", "Rae Sremmurd|Swang",
+    "Matheo|U mnie wszystko gra", "Blair Muir|Sweet Dreams", "David Guetta|Memories", "Rihanna|We Found Love",
+    "Rihanna|Where Have You Been", "Katy Perry|Last Friday Night (T.G.I.F.)", "Katy Perry|E.T.", "t.A.T.u.|All The Things She Said",
+    "Katy Perry|Hot N Cold", "Zdechły Osa|Patolove"],
   sw_klasyki: [
     "Elvis Presley|Jailhouse Rock", "Ben E. King|Stand by Me", "The Beatles|Yesterday", "Louis Armstrong|What a Wonderful World",
     "The Beatles|Hey Jude", "The Rolling Stones|(I Can't Get No) Satisfaction", "John Lennon|Imagine",
@@ -639,7 +720,8 @@ const PRESETS = [
   { label: "Rap (PL + świat)", groups: ["pl_rap", "sw_rap"] },
   { label: "Pop (PL + świat)", groups: ["pl_pop", "sw_pop"] },
   { label: "Klasyki (PL + świat)", groups: ["pl_klasyki", "sw_klasyki"] },
-  { label: "Mix wszystkiego", groups: Object.keys(GROUPS) },
+  { label: "Mix wszystkiego", groups: Object.keys(GROUPS).filter(g => g !== "sylwester") },
+  { label: "🔥 Sylwester Kaszuby", groups: ["sylwester"] },
 ];
 // "Długość" -> "dlugosc": bez polskich znaków i interpunkcji, żeby porównywać tytuły
 const norm = s => String(s || "").toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[^a-z0-9]/g, "");
@@ -694,6 +776,79 @@ for (const p of PRESETS) {
   b.onclick = () => addPreset(p, b);
   $("presetBtns").appendChild(b);
 }
+
+// ------------------------------------------------ playlista z linku
+// Deezer oddaje publiczne playlisty bez logowania, po 100 piosenek na raz.
+async function deezerPlaylist(id) {
+  const out = [];
+  for (let from = 0; from < 1000; from += 100) {
+    const d = await jsonp(`https://api.deezer.com/playlist/${id}/tracks?output=jsonp&limit=100&index=${from}`);
+    if (d.error) throw new Error("Nie ma takiej playlisty albo jest prywatna. Ustaw ją w Deezerze jako publiczną.");
+    for (const it of d.data || []) {
+      out.push({ title: String(it.title || ""), artist: String(it.artist?.name || ""),
+        art: httpsOnly(it.album?.cover_big), preview: httpsOnly(it.preview), source: "Deezer" });
+    }
+    if (!d.next) break;
+  }
+  return out;
+}
+// Szuka fragmentu piosenki, gdy wpis z playlisty go nie ma: najpierw inne wydanie w Deezerze, potem iTunes.
+// Dopiski typu "(Remastered 2011)" czy "(feat. X)" odcinamy, bo przez nie tytuły się nie zgadzają.
+async function findSong(artist, title) {
+  const t = title.replace(/\s*[([][^)\]]*(remaster|feat|ft\.|radio edit|version|wersja|\bz filmu|from )[^)\]]*[)\]]/gi, "")
+    .replace(/\s+-\s+[^-]*(remaster|radio edit|version)[^-]*$/i, "").trim() || title;
+  const a = artist.replace(/ and /gi, " & ");
+  for (const src of ["deezer", "auto"]) {
+    const r = pickBest(await search(`${a} ${t}`, src), t, a);
+    if (r) { delete r.score; return r; }
+  }
+  return null;
+}
+async function addFromLink() {
+  const msg = t => { $("plLinkMsg").textContent = t; };
+  const link = $("plLink").value.trim();
+  if (!link) return msg("Najpierw wklej link do playlisty.");
+  const m = link.match(/deezer\.com\/(?:[a-z-]+\/)?playlist\/(\d+)/i);
+  if (!m) {
+    return msg(/link\.deezer\.com|deezer\.page\.link/i.test(link)
+      ? "To skrócony link. Otwórz go w przeglądarce i skopiuj pełny adres z paska (deezer.com/…/playlist/…)."
+      : "To nie wygląda na link do playlisty z Deezera. Na razie działa tylko Deezer.");
+  }
+  $("plLinkBtn").disabled = true;
+  msg("Wczytuję playlistę…");
+  try {
+    const key = s => norm(s.artist) + "|" + norm(s.title);
+    const have = new Set(songs.map(key));
+    const pool = shuffle(await deezerPlaylist(m[1]));
+    const want = +$("plHowMany").value || pool.length;
+    let added = 0, missing = 0;
+    for (const track of pool) {
+      if (added >= want) break;
+      if (have.has(key(track))) continue;
+      let s = track;
+      if (!s.preview) {
+        msg(`Dodano ${added}, szukam zastępstwa za wpis bez fragmentu…`);
+        s = await findSong(track.artist, track.title);
+        await new Promise(res => setTimeout(res, 300));
+        if (!s) { missing++; continue; }
+      }
+      if (have.has(key(s))) continue;
+      have.add(key(track)); have.add(key(s)); songs.push(s); added++;
+      if (s !== track) saveSongs();
+    }
+    saveSongs();
+    msg(!pool.length ? "Ta playlista jest pusta."
+      : `Dodano piosenek: ${added} (na playliście: ${pool.length}).` + (missing ? ` Bez fragmentu do odtworzenia: ${missing}.` : "")
+        + (!added && !missing ? " Wszystkie są już na liście." : ""));
+    if (added) $("plLink").value = "";
+  } catch (e) {
+    msg(e.message === "brak odpowiedzi" || e.message === "błąd sieci" ? "Deezer nie odpowiada — sprawdź internet." : e.message);
+  } finally {
+    $("plLinkBtn").disabled = false;
+  }
+}
+$("plLinkBtn").onclick = addFromLink;
+$("plLink").onkeydown = e => { if (e.key === "Enter") addFromLink(); };
 
 // ------------------------------------------------ pliki z komputera
 $("filesBtn").onclick = () => $("files").click();
