@@ -33,7 +33,10 @@
   .tabs button { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; }
   .tabs button.on { background: var(--panel); border-color: var(--line); color: var(--text); }
   .settings { margin-left: auto; display: flex; gap: 16px; align-items: center; color: var(--muted); font-size: 14px; }
-  .settings select, #plHowMany { font: inherit; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .settings select, #howMany { font: inherit; background: var(--bg2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .howmany { gap: 10px; margin: 12px 0 4px; }
+  #howMany { width: 80px; }
+  #howMany:disabled { opacity: .4; }
   main { flex: 1; min-height: 0; }
   .tab { display: none; height: 100%; }
   .tab.on { display: grid; }
@@ -148,6 +151,11 @@
     .pl .bt { opacity: 1; }
     #buzzinBox iframe { flex: none; height: 70vh; }
   }
+  /* na niskim ekranie lewa karta się przewija, zamiast ściskać wyniki wyszukiwania */
+  @media (min-width: 951px) {
+    #tabList .card { overflow-y: auto; }
+    #results { flex: 1 0 240px; }
+  }
   @media (max-width: 480px) {
     .item .acts { grid-column: 3; }          /* przyciski pod tytułem, żeby tytuł miał miejsce */
   }
@@ -182,16 +190,16 @@
         <button class="primary" id="searchBtn">Szukaj</button>
       </div>
       <div class="hint">Fragmenty 30 s z iTunes (zapasowo Deezer) — darmowe, bez logowania. ▶ = odsłuch tylko dla Ciebie.</div>
-      <div class="hint" style="margin-bottom:4px">Gotowe zestawy — każde kliknięcie dodaje 12 losowych piosenek:</div>
+      <div class="row howmany">
+        <label for="howMany">Ile piosenek dodać:</label>
+        <input type="number" id="howMany" min="1" max="999" value="12" inputmode="numeric">
+        <label><input type="checkbox" id="howManyMax"> Max (wszystkie)</label>
+      </div>
+      <div class="hint" style="margin-bottom:4px">Gotowe zestawy — kliknij, żeby dodać losowe piosenki:</div>
       <div class="row" id="presetBtns"></div>
       <div class="hint" style="margin:8px 0 4px">Własna playlista — wklej link do publicznej playlisty z Deezera:</div>
       <div class="row">
         <input type="text" id="plLink" placeholder="https://www.deezer.com/pl/playlist/…">
-        <select id="plHowMany" title="Ile piosenek dodać">
-          <option value="20">20 losowych</option>
-          <option value="50">50 losowych</option>
-          <option value="0">wszystkie</option>
-        </select>
         <button id="plLinkBtn">Wczytaj</button>
       </div>
       <div class="hint" id="plLinkMsg" role="status"></div>
@@ -498,6 +506,7 @@ async function doSearch() {
   try {
     lastResults = await search(q);
     renderResults();
+    $("results").scrollIntoView({ block: "nearest", behavior: "smooth" });
   } catch (e) {
     $("results").innerHTML = `<div class="empty">Błąd wyszukiwania: ${esc(e.message)}</div>`;
   }
@@ -742,31 +751,61 @@ function pickBest(results, title, artist) {
   }
   return best ? { ...best, score: bestScore } : null;   // 8 = dokładny tytuł i dokładny wykonawca
 }
+const songKey = s => norm(s.artist) + "|" + norm(s.title);   // ta sama piosenka z różnych źródeł
+
+// Ile piosenek dodać: liczba z pola albo "Max" = bez limitu. Wybór zostaje po odświeżeniu strony.
+function howMany() {
+  if ($("howManyMax").checked) return Infinity;
+  const n = Math.min(999, Math.max(1, Math.round(+$("howMany").value) || 12));
+  $("howMany").value = n;
+  return n;
+}
+function saveHowMany() {
+  $("howMany").disabled = $("howManyMax").checked;
+  localStorage.setItem("zm_ile", $("howManyMax").checked ? "max" : howMany());
+}
+const savedCount = localStorage.getItem("zm_ile");
+if (savedCount === "max") $("howManyMax").checked = true;
+else if (savedCount) $("howMany").value = savedCount;
+$("howMany").onchange = $("howManyMax").onchange = saveHowMany;
+saveHowMany();
+
+const adding = new Map();   // przycisk zestawu, który właśnie dodaje -> { stop }
 async function addPreset(preset, btn) {
+  if (adding.has(btn)) { adding.get(btn).stop = true; return; }   // drugie kliknięcie przerywa
   const all = preset.groups.flatMap(g => GROUPS[g]);
-  const pool = shuffle(all.filter(q => !songs.some(s => s.query === q))).slice(0, 12);
+  const pool = shuffle(all.filter(q => !songs.some(s => s.query === q)));
   if (!pool.length) return alert("Wszystkie piosenki z tego zestawu są już na liście.");
-  const label = btn.textContent; btn.disabled = true;
-  let added = 0;
-  for (let i = 0; i < pool.length; i++) {
-    btn.textContent = `Dodaję ${i + 1}/${pool.length}…`;
-    const [artist, title] = pool[i].split("|");
+  const want = Math.min(howMany(), pool.length);
+  // iTunes blokuje po kilkudziesięciu szybkich zapytaniach, więc duże ilości bierzemy najpierw z Deezera
+  const sources = want > 20 ? ["deezer", "auto"] : ["auto", "deezer"];
+  const label = btn.textContent, job = { stop: false };
+  adding.set(btn, job);
+  let added = 0, tried = 0, found = 0;
+  for (const entry of pool) {
+    if (added >= want || job.stop) break;
+    btn.textContent = want > 20 ? `Dodano ${added}/${want} — kliknij, żeby przerwać` : `Dodaję ${added + 1}/${want}…`;
+    tried++;
+    const [artist, title] = entry.split("|");
     try {
-      const q = `${artist} ${title}`;
-      let r = pickBest(await search(q), title, artist);
-      if (!r || r.score < 8) {         // brak albo nie idealne trafienie (live, remiks, inny wykonawca) — sprawdź Deezer
-        const d = pickBest(await search(q, "deezer"), title, artist);
+      let r = null;
+      for (const src of sources) {
+        const d = pickBest(await search(`${artist} ${title}`, src), title, artist);
         if (d && (!r || d.score > r.score)) r = d;
+        if (r && r.score >= 8) break;      // inaczej (live, remiks, inny wykonawca) sprawdź drugie źródło
       }
-      if (r && !songs.some(s => s.preview === r.preview)) {
+      if (r) found++;
+      if (r && !songs.some(s => songKey(s) === songKey(r))) {
         delete r.score;
-        songs.push({ ...r, query: pool[i] }); added++; saveSongs();
+        songs.push({ ...r, query: entry }); added++; saveSongs();
       }
     } catch (_) {}
-    await new Promise(res => setTimeout(res, 300));   // iTunes nie lubi zbyt szybkich zapytań
+    if (!found && tried >= 15) break;     // nic nie przychodzi — pewnie nie ma internetu
+    await new Promise(res => setTimeout(res, want > 20 ? 150 : 300));
   }
-  btn.textContent = label; btn.disabled = false;
-  if (!added) alert("Nie udało się nic dodać — sprawdź internet.");
+  adding.delete(btn);
+  btn.textContent = label;
+  if (!added && !job.stop) alert(found ? "Wszystkie piosenki z tego zestawu są już na liście." : "Nie udało się nic dodać — sprawdź internet.");
 }
 for (const p of PRESETS) {
   const n = p.groups.reduce((sum, g) => sum + GROUPS[g].length, 0);
@@ -817,10 +856,10 @@ async function addFromLink() {
   $("plLinkBtn").disabled = true;
   msg("Wczytuję playlistę…");
   try {
-    const key = s => norm(s.artist) + "|" + norm(s.title);
+    const key = songKey;
     const have = new Set(songs.map(key));
     const pool = shuffle(await deezerPlaylist(m[1]));
-    const want = +$("plHowMany").value || pool.length;
+    const want = howMany();
     let added = 0, missing = 0;
     for (const track of pool) {
       if (added >= want) break;
