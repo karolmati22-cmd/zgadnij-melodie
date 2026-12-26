@@ -3,65 +3,82 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta name="theme-color" content="#120d2b">
+<meta name="theme-color" content="#0c2b2d">
 <title>Zgadnij Melodię — buzzer</title>
 <!-- PeerJS: łączy ten telefon bezpośrednio z ekranem prowadzącego (WebRTC) -->
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="turn.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;600;700&family=Shrikhand&display=swap">
 <style>
+  /* Te same kolory co w index.html (okładka płyty z lat 70.) */
   :root {
-    --bg: #120d2b; --panel: #1d1642; --text: #f4f1ff; --muted: #a59fd0;
-    --go: #19d27a; --first: #ffc93c; --out: #ff4d6d; --wait: #3a3270;
+    --bg: #0c2b2d; --panel: #17464a; --line: #3c7276; --text: #f8ecd2; --muted: #a3bfb7;
+    --gold: #f6b42c; --red: #f2543a; --ink: #14211f;
+    --display: "Shrikhand", "Cooper Black", Georgia, serif;
+    --grooves: repeating-radial-gradient(circle, #10100f 0 2px, #232321 2.5px 3.5px);
+    --shine: conic-gradient(from 20deg, transparent 0 8%, rgba(255,255,255,.15) 13%, transparent 19% 58%, rgba(255,255,255,.15) 63%, transparent 69%);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+    font-family: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif; }
   body { display: flex; flex-direction: column; user-select: none; -webkit-user-select: none;
-    touch-action: manipulation; overscroll-behavior: none; }
+    touch-action: manipulation; overscroll-behavior: none; transition: background .15s; }
+  /* cały ekran w kolorze musztardy = byłeś pierwszy */
+  body[data-btn=first] { background: var(--gold); color: var(--ink); --muted: #4b3c14; }
 
   /* ---- dołączanie ---- */
-  #join { margin: auto; width: min(92vw, 420px); text-align: center; padding: 24px; }
-  #join h1 { font-size: 34px; margin: 0 0 6px; letter-spacing: -0.5px; }
-  #join h1 span { color: var(--first); }
-  #join p { color: var(--muted); margin: 0 0 28px; }
-  #join input { width: 100%; font-size: 24px; padding: 16px 18px; border-radius: 14px; margin-bottom: 12px;
-    border: 2px solid #4b4290; background: var(--panel); color: var(--text); outline: none; text-align: center; }
-  #join input:focus { border-color: var(--first); }
+  #join { margin: auto; width: min(92vw, 420px); text-align: center; padding: 24px 16px; }
+  #join::before { content: ""; display: block; width: 190px; aspect-ratio: 1; margin: 0 auto 22px; border-radius: 50%;
+    background: radial-gradient(circle closest-side, var(--bg) 0 4%, var(--gold) 5% 16%, var(--red) 17% 36%, transparent 37%), var(--shine), var(--grooves); }
+  #join h1 { font-family: var(--display); font-weight: 400; font-size: 44px; line-height: 1.05; margin: 0 0 10px; }
+  #join h1 span { color: var(--gold); }
+  #join p { color: var(--muted); font-size: 18px; margin: 0 0 22px; }
+  #join input { width: 100%; font: inherit; font-size: 24px; font-weight: 600; padding: 15px 18px; border-radius: 14px; margin-bottom: 12px;
+    border: 2px solid var(--line); background: var(--panel); color: var(--text); outline: none; text-align: center; }
+  #join input::placeholder { color: var(--muted); font-weight: 400; }
+  #join input:focus { border-color: var(--gold); }
   #room { text-transform: uppercase; letter-spacing: 4px; }
-  #join button { margin-top: 4px; width: 100%; font-size: 22px; font-weight: 700; padding: 16px;
-    border: 0; border-radius: 14px; background: var(--first); color: #241a00; }
+  #room::placeholder { text-transform: none; letter-spacing: 0; }
+  #join button { margin-top: 4px; width: 100%; font: inherit; font-size: 22px; font-weight: 700; padding: 17px;
+    border: 0; border-radius: 99px; background: var(--gold); color: var(--ink); }
   #join button:disabled { opacity: .5; }
-  #joinErr { color: var(--out); min-height: 1.4em; margin-top: 12px; }
+  #joinErr { color: #ff9c87; min-height: 1.4em; margin-top: 12px; }
 
   /* ---- gra ---- */
-  #game { display: none; flex: 1; flex-direction: column; padding: 14px 16px 22px; gap: 14px; }
-  .top { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
-  .top .me { font-weight: 700; }
-  .top .score { background: var(--panel); padding: 6px 14px; border-radius: 999px; }
-  .top .score b { color: var(--first); }
-  #song { text-align: center; color: var(--muted); font-size: 16px; min-height: 1.3em; }
+  #game { display: none; flex: 1; flex-direction: column; padding: 16px 16px 26px; gap: 12px; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 18px; }
+  .top .me { font-weight: 700; font-size: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top .score { flex: none; background: #f8ecd2; color: var(--ink); padding: 6px 16px; border-radius: 99px; }
+  #song { text-align: center; color: var(--muted); font-size: 17px; min-height: 1.3em; }
 
+  /* przycisk = płyta: czarna, gdy trzeba czekać; cała czerwona, gdy można naciskać */
   #buzz { flex: 1; display: flex; align-items: center; justify-content: center; }
-  #btn { width: min(78vw, 58vh, 420px); aspect-ratio: 1; border-radius: 50%; border: 0;
-    font-size: clamp(30px, 9vw, 54px); font-weight: 900; color: #fff; letter-spacing: 1px;
-    background: var(--wait); box-shadow: 0 14px 0 #241e4d, 0 20px 40px rgba(0,0,0,.5);
-    transition: transform .06s, background .2s; line-height: 1.1; padding: 20px; }
-  #btn.go { background: radial-gradient(circle at 35% 30%, #5cf5ad, var(--go) 55%, #0c9a56);
-    box-shadow: 0 14px 0 #0a6b3c, 0 0 60px rgba(25,210,122,.55); animation: pulse 1s infinite; }
-  #btn.go:active, #btn.pressed { transform: translateY(10px); box-shadow: 0 4px 0 #0a6b3c; }
-  #btn.first { background: radial-gradient(circle at 35% 30%, #ffe28a, var(--first) 55%, #d99a00);
-    color: #2b1f00; box-shadow: 0 14px 0 #8a6200, 0 0 80px rgba(255,201,60,.7); }
-  #btn.out { background: #5a2333; color: #ffb3c1; box-shadow: 0 14px 0 #33121c; font-size: clamp(22px, 6vw, 34px); }
-  #btn.other { background: #2c2560; font-size: clamp(22px, 6vw, 34px); }
-  #btn small { display: block; font-size: .45em; font-weight: 600; opacity: .85; margin-top: 8px; letter-spacing: 0; }
+  #btn { width: min(86vw, 58vh, 460px); aspect-ratio: 1; border-radius: 50%; border: 0; padding: 20%;
+    font-family: var(--display); font-size: clamp(22px, 6.6vw, 36px); line-height: 1.15; color: var(--text);
+    overflow-wrap: anywhere; transition: transform .06s;
+    background: radial-gradient(circle closest-side, var(--panel) 0 66%, transparent 66.7%), var(--shine), var(--grooves); }
+  #btn.go, #btn.first { padding: 20px; }
+  #btn.go { font-size: clamp(48px, 17vw, 88px); color: #fff7e6; background: radial-gradient(circle closest-side, transparent 0 88%, rgba(0,0,0,.16) 88.6% 91%, transparent 91.6%), var(--red);
+    box-shadow: 0 14px 0 #a92f1b; animation: pulse 1s infinite; }
+  #btn.go:active, #btn.pressed { transform: translateY(10px); box-shadow: 0 4px 0 #a92f1b; animation: none; }
+  #btn.first { font-size: clamp(34px, 10.5vw, 56px); color: var(--gold); background: var(--ink); animation: pop .3s cubic-bezier(.2, 1.4, .4, 1); }
+  #btn.out { color: var(--muted); background: transparent; border: 3px dashed var(--line); }
+  #btn small { display: block; font-family: "Familjen Grotesk", "Segoe UI", system-ui, sans-serif; font-size: 18px; font-weight: 600; margin-top: 8px; }
+  #btn.first small { font-size: 24px; color: #f8ecd2; }
   @keyframes pulse { 50% { transform: scale(1.03); } }
+  @keyframes pop { from { transform: scale(.8); } }
 
-  #answer { display: none; background: var(--panel); border-radius: 16px; padding: 12px; gap: 12px; align-items: center; }
-  #answer img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: #000; }
-  #answer .t { font-weight: 700; font-size: 18px; }
-  #answer .a { color: var(--muted); }
-  #answer .w { color: var(--first); font-size: 14px; margin-top: 2px; }
-  #conn { position: fixed; bottom: 6px; left: 0; right: 0; text-align: center; font-size: 13px; color: var(--out); }
+  #answer { display: none; background: #f8ecd2; color: var(--ink); border-radius: 14px; padding: 12px; gap: 14px; align-items: center; }
+  #answer img { flex: none; width: 76px; height: 76px; border-radius: 4px; object-fit: cover; background: #10100f; }
+  #answer .t { font-weight: 700; font-size: 20px; line-height: 1.2; overflow-wrap: anywhere; }
+  #answer .a { color: #4f5a50; }
+  #answer .w { color: #a92f1b; font-weight: 700; margin-top: 3px; }
+  #conn { position: fixed; bottom: 6px; left: 0; right: 0; text-align: center; font-size: 14px; color: #ff9c87; }
+  body[data-btn=first] #conn { color: var(--ink); }
+  @media (max-height: 620px) { #join::before { width: 90px; margin-bottom: 12px; } }
+  @media (prefers-reduced-motion: reduce) { #btn, #btn.go, #btn.first { animation: none; } }
 </style>
 </head>
 <body>
@@ -163,6 +180,7 @@ function lost() {
 
 function giveUp(msg) {
   wantIn = false; joined = false;
+  document.body.dataset.btn = "";
   clearTimeout(retryT);
   if (conn) { try { conn.close(); } catch (_) {} conn = null; }
   $("game").style.display = "none"; $("join").style.display = "block";
@@ -214,6 +232,8 @@ function render() {
   } else {
     btn.innerHTML = "Czekaj…<small>muzyka zaraz ruszy</small>";
   }
+
+  document.body.dataset.btn = btn.className;   // tło całego ekranu ustawia CSS
 
   const a = state.answer;
   $("answer").style.display = ph === "reveal" && a ? "flex" : "none";
